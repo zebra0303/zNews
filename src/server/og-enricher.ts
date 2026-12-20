@@ -25,6 +25,8 @@ const OG_CACHE_MAX_ENTRIES = 200;
 const OG_SUCCESS_TTL_MS = 15 * 60 * 1000;
 const OG_FAILURE_TTL_MS = 5 * 60 * 1000;
 
+const MAX_REDIRECT_HOPS = 4;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const EXCLUDED_HOSTS = ['news.ycombinator.com', 'arxiv.org', 'news.google.com'];
 const META_TAG_RE = /<meta\b[^>]*>/gi;
 const ATTR_RE = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
@@ -39,20 +41,24 @@ function isPrivateIpv4(host: string): boolean {
   const octets = match.slice(1).map(Number);
   if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return true;
 
-  const [a, b] = octets;
-  if (a === 0 || a === 10 || a === 127) return true;
+  const [a, b, c] = octets;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && c === 0) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
   return false;
 }
 
 function isPrivateIpv6(host: string): boolean {
   if (!host.includes(':')) return false;
   if (host === '::' || host === '::1') return true;
-  if (host.startsWith('fc') || host.startsWith('fd')) return true;
-  if (host.startsWith('fe80:') || host === 'fe80') return true;
+  if (/^f[cd][0-9a-f]{2}(:|$)/.test(host)) return true;
+  if (/^fe[89ab][0-9a-f](:|$)/.test(host)) return true;
+  if (/^64:ff9b:/.test(host)) return true;
+  if (/^ff[0-9a-f]{2}:/.test(host)) return true;
   if (host.startsWith('::ffff:')) return true;
   return false;
 }
@@ -226,36 +232,72 @@ async function fetchOpenGraphMeta(url: string, timeoutMs: number): Promise<OpenG
   const cached = ogCache.get(url);
   if (cached !== undefined) return cached;
 
+  const signal = AbortSignal.timeout(timeoutMs);
+  let currentUrl = url;
+
   try {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'zNews/1.0 (+https://localhost)',
-        Accept: 'text/html, application/xhtml+xml;q=0.9',
-      },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
-      cache: 'no-store',
-    });
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+      const res = await fetch(currentUrl, {
+        headers: {
+          'User-Agent': 'zNews/1.0 (+https://localhost)',
+          Accept: 'text/html, application/xhtml+xml;q=0.9',
+        },
+        redirect: 'manual',
+        signal,
+        cache: 'no-store',
+      });
 
-    const effectiveUrl = res.url || url;
-    if (!isPublicHttpUrl(effectiveUrl) || !res.ok) {
-      await res.body?.cancel().catch(() => {});
-      ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-      return {};
+      if (REDIRECT_STATUSES.has(res.status)) {
+        await res.body?.cancel().catch(() => undefined);
+        const location = res.headers.get('location');
+        if (!location || hop === MAX_REDIRECT_HOPS) {
+          ogCache.set(url, {}, OG_FAILURE_TTL_MS);
+          return {};
+        }
+
+        let nextUrl: string;
+        try {
+          nextUrl = new URL(location, currentUrl).toString();
+        } catch {
+          ogCache.set(url, {}, OG_FAILURE_TTL_MS);
+          return {};
+        }
+
+        if (!isPublicHttpUrl(nextUrl)) {
+          ogCache.set(url, {}, OG_FAILURE_TTL_MS);
+          return {};
+        }
+
+        currentUrl = nextUrl;
+        continue;
+      }
+
+      const effectiveUrl = res.url || currentUrl;
+      if (!isPublicHttpUrl(effectiveUrl) || !res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        ogCache.set(url, {}, OG_FAILURE_TTL_MS);
+        return {};
+      }
+
+      const contentType = (res.headers.get('content-type') ?? '').trim().toLowerCase();
+      if (
+        !contentType.startsWith('text/html') &&
+        !contentType.startsWith('application/xhtml+xml')
+      ) {
+        await res.body?.cancel().catch(() => undefined);
+        ogCache.set(url, {}, OG_FAILURE_TTL_MS);
+        return {};
+      }
+
+      const html = await readHeadHtml(res, MAX_HTML_BYTES);
+      const meta = parseOpenGraphMeta(html, effectiveUrl);
+      const ttl = meta.imageUrl || meta.description ? OG_SUCCESS_TTL_MS : OG_FAILURE_TTL_MS;
+      ogCache.set(url, meta, ttl);
+      return meta;
     }
 
-    const contentType = (res.headers.get('content-type') ?? '').trim().toLowerCase();
-    if (!contentType.startsWith('text/html') && !contentType.startsWith('application/xhtml+xml')) {
-      await res.body?.cancel().catch(() => {});
-      ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-      return {};
-    }
-
-    const html = await readHeadHtml(res, MAX_HTML_BYTES);
-    const meta = parseOpenGraphMeta(html, effectiveUrl);
-    const ttl = meta.imageUrl || meta.description ? OG_SUCCESS_TTL_MS : OG_FAILURE_TTL_MS;
-    ogCache.set(url, meta, ttl);
-    return meta;
+    ogCache.set(url, {}, OG_FAILURE_TTL_MS);
+    return {};
   } catch {
     ogCache.set(url, {}, OG_FAILURE_TTL_MS);
     return {};

@@ -70,14 +70,24 @@ describe('isPublicHttpUrl', () => {
       'http://172.16.0.1/',
       'http://172.31.255.254/',
       'http://192.168.1.10/',
+      'http://192.0.0.1/',
       'http://169.254.169.254/latest/meta-data/',
       'http://100.64.0.1/',
       'http://100.127.255.254/',
+      'http://198.18.0.1/',
+      'http://198.19.255.254/',
+      'http://224.0.0.1/',
+      'http://240.0.0.1/',
       'http://0.0.0.0/',
       'http://[::1]/',
+      'http://[::]/',
       'http://[fc00::1]/',
       'http://[fd12:3456::1]/',
       'http://[fe80::1]/',
+      'http://[fe81::1]/',
+      'http://[febf::1]/',
+      'http://[64:ff9b::1]/',
+      'http://[ff02::1]/',
       'http://[::ffff:127.0.0.1]/',
     ];
     for (const url of blocked) {
@@ -167,15 +177,23 @@ describe('enrichArticlesWithOpenGraph', () => {
     expect(second[0].imageUrl).toBe('https://cdn.example.com/og-1.jpg');
   });
 
-  it('caps reads at 64 KB, skips non-HTML responses, blocks redirects to private hosts, and never throws on network failures', async () => {
+  it('caps reads at 64 KB, skips non-HTML responses, blocks 302 redirects to private hosts, follows safe 301 redirects, enforces hop limit, and never throws on network failures', async () => {
     const bigUrl = 'https://og-test-cap.example.com/huge-no-head-close';
     const binUrl = 'https://og-test-cap.example.com/image';
     const failUrl = 'https://og-test-cap.example.com/timeout';
-    const redirUrl = 'https://og-test-cap.example.com/redirect-private';
+    const blockedRedirUrl = 'https://og-test-cap.example.com/redirect-private';
+    const safeRedirUrl = 'https://og-test-cap.example.com/redirect-public';
+    const safeDestUrl = 'https://public-dest.example.com/story';
+    const loopUrl = 'https://og-test-cap.example.com/redirect-loop';
 
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const requestedUrls: string[] = [];
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url =
         typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      expect(init?.redirect).toBe('manual');
+
       if (url === bigUrl) {
         const earlyHead =
           '<html><head><meta property="og:image" content="https://cdn.example.com/early.jpg">';
@@ -190,13 +208,30 @@ describe('enrichArticlesWithOpenGraph', () => {
       if (url === failUrl) {
         throw new Error('network timeout');
       }
-      if (url === redirUrl) {
-        const res = new Response(
-          '<html><head><meta property="og:image" content="https://cdn.example.com/no.jpg"></head></html>',
-          { status: 200, headers: { 'content-type': 'text/html' } }
+      if (url === blockedRedirUrl) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://127.0.0.1/internal' },
+        });
+      }
+      if (url === safeRedirUrl) {
+        return new Response(null, {
+          status: 301,
+          headers: { location: safeDestUrl },
+        });
+      }
+      if (url === safeDestUrl) {
+        return new Response(
+          '<html><head><meta property="og:image" content="/hero.webp"><meta property="og:description" content="Redirected article with rich public OpenGraph metadata."></head></html>',
+          { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }
         );
-        Object.defineProperty(res, 'url', { value: 'http://127.0.0.1/internal' });
-        return res;
+      }
+      if (url.startsWith(loopUrl)) {
+        const step = Number(new URL(url).searchParams.get('step') ?? '0');
+        return new Response(null, {
+          status: 302,
+          headers: { location: `${loopUrl}?step=${step + 1}` },
+        });
       }
       return new Response('not found', { status: 404 });
     });
@@ -205,14 +240,40 @@ describe('enrichArticlesWithOpenGraph', () => {
       makeArticle({ id: 'big', url: bigUrl, summary: 'Hacker News · 10 points · 2 comments' }),
       makeArticle({ id: 'bin', url: binUrl, summary: 'Hacker News · 5 points · 1 comments' }),
       makeArticle({ id: 'fail', url: failUrl, summary: 'Hacker News · 3 points · 0 comments' }),
-      makeArticle({ id: 'redir', url: redirUrl, summary: 'Hacker News · 9 points · 4 comments' }),
+      makeArticle({
+        id: 'blocked-redir',
+        url: blockedRedirUrl,
+        summary: 'Hacker News · 9 points · 4 comments',
+      }),
+      makeArticle({
+        id: 'safe-redir',
+        url: safeRedirUrl,
+        summary: 'Hacker News · 42 points · 7 comments',
+      }),
+      makeArticle({
+        id: 'loop-redir',
+        url: `${loopUrl}?step=0`,
+        summary: 'Hacker News · 1 points · 0 comments',
+      }),
     ];
 
-    const result = await enrichArticlesWithOpenGraph(input);
+    const result = await enrichArticlesWithOpenGraph(input, { concurrency: 1 });
     expect(result[0].imageUrl).toBe('https://cdn.example.com/early.jpg');
     expect(result[0].summary).toBe('Hacker News · 10 points · 2 comments');
     expect(result[1].imageUrl).toBeUndefined();
     expect(result[2].imageUrl).toBeUndefined();
     expect(result[3].imageUrl).toBeUndefined();
+    expect(result[4].imageUrl).toBe('https://public-dest.example.com/hero.webp');
+    expect(result[4].summary).toBe(
+      'Redirected article with rich public OpenGraph metadata. (42 points · 7 comments)'
+    );
+    expect(result[5].imageUrl).toBeUndefined();
+
+    // Blocked internal redirect must fetch only once and never follow 127.0.0.1
+    expect(requestedUrls.filter((u) => u === blockedRedirUrl)).toHaveLength(1);
+    expect(requestedUrls.some((u) => u.includes('127.0.0.1'))).toBe(false);
+    // Loop stops after 4 hops (5 requests total: step=0..step=4)
+    expect(requestedUrls.filter((u) => u.startsWith(loopUrl))).toHaveLength(5);
+    expect(fetchSpy).toHaveBeenCalledTimes(11);
   });
 });
