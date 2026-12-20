@@ -26,7 +26,7 @@ const SPECIAL_TECH_TOKEN_REGEX =
 const KOREAN_MODEL_COMPOUND_REGEX =
   /([가-힣]{2,})\s+([A-Za-z]?\d{1,4}[A-Za-z]?)(?=$|[\s,.;:!?()[\]"'가-힣])/g;
 
-const ENGLISH_PROPER_BIGRAM_REGEX = /\b([A-Z][a-zA-Z0-9]{1,20})\s+([A-Z][a-zA-Z0-9]{1,20})\b/g;
+const ENGLISH_PROPER_BIGRAM_REGEX = /\b([A-Z][a-zA-Z0-9]{1,20})(?=\s+([A-Z][a-zA-Z0-9]{1,20})\b)/g;
 
 const ADJACENT_ENGLISH_BIGRAM_REGEX = /\b([A-Za-z]+)(?=\s+([A-Za-z]+)\b)/g;
 

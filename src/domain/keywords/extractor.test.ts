@@ -124,4 +124,12 @@ describe('extractKeywords', () => {
     const normalized = kws.map(normalizeKeyword);
     expect(normalized[0]).toBe('riemann hypothesis');
   });
+
+  it('extracts TitleCase bigrams following a capitalized stopword', () => {
+    const kws = extractKeywords({
+      title: 'How DeepSeek R1 works',
+    });
+    expect(kws).toContain('DeepSeek R1');
+    expect(kws.map(normalizeKeyword)).toContain('deepseek r1');
+  });
 });
