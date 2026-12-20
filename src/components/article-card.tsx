@@ -1,6 +1,15 @@
 'use client';
 
-import { Ban, Bookmark, Check, Clock, ExternalLink, FilterX, Heart, Sparkles } from 'lucide-react';
+import {
+  Ban,
+  Bookmark,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  FilterX,
+  Heart,
+  Sparkles,
+} from 'lucide-react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import type { ArticleCategory, RankedArticle } from '@/domain/types';
@@ -107,8 +116,33 @@ export function ArticleCard({
   );
 
   const safeUrl = useMemo(() => sanitizeHttpUrl(article.url), [article.url]);
+  const safeImageUrl = useMemo(
+    () => (article.imageUrl ? sanitizeHttpUrl(article.imageUrl) : null),
+    [article.imageUrl]
+  );
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const showThumbnail = Boolean(safeImageUrl && failedImageUrl !== safeImageUrl);
   const categoryMeta = CATEGORY_META[article.category];
   const relativeTime = isHydrated ? formatRelativeTime(article.publishedAt) : '';
+
+  const thumbnailImg =
+    showThumbnail && safeImageUrl ? (
+      <>
+        {/* Native <img> avoids configuring a wildcard next/image proxy for arbitrary external publisher domains. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={safeImageUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedImageUrl(safeImageUrl)}
+          className={`h-44 w-full object-cover sm:h-24 sm:w-36 ${
+            safeUrl ? 'transition-transform duration-200 group-hover:scale-[1.02]' : ''
+          }`}
+        />
+      </>
+    ) : null;
 
   const handleToggleExclude = () => {
     setIsExcludeOpen((prev) => {
@@ -137,7 +171,14 @@ export function ArticleCard({
   };
 
   return (
-    <article className="group rounded-2xl border border-stone-200 bg-white p-5 shadow-xs transition-all hover:border-stone-300 hover:shadow-sm dark:border-zinc-800 dark:bg-zinc-900/90 dark:hover:border-zinc-700">
+    <article
+      data-read={isRead ? 'true' : 'false'}
+      className={`group rounded-2xl border p-5 transition-all hover:border-stone-300 hover:shadow-sm dark:hover:border-zinc-700 ${
+        isRead
+          ? 'border-stone-200/80 bg-zinc-50/80 shadow-none hover:bg-white dark:border-zinc-800/80 dark:bg-zinc-900/40 dark:hover:bg-zinc-900/70'
+          : 'border-stone-200 bg-white shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90'
+      }`}
+    >
       <div className="mb-2.5 flex flex-wrap items-center gap-2 text-xs">
         <span className="font-semibold text-stone-700 dark:text-zinc-300">
           {article.sourceLabel}
@@ -161,9 +202,9 @@ export function ArticleCard({
         )}
 
         {isRead && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600 dark:bg-zinc-800 dark:text-zinc-400">
-            <Check className="h-3 w-3" aria-hidden="true" />
-            읽음
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+            조회됨
           </span>
         )}
 
@@ -175,31 +216,62 @@ export function ArticleCard({
         )}
       </div>
 
-      <h3 className="text-[17px] leading-snug font-bold tracking-tight text-stone-950 dark:text-zinc-50">
-        {safeUrl ? (
-          <a
-            href={safeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => onArticleClick(article)}
-            className="inline items-center gap-1 transition-colors hover:text-indigo-700 dark:hover:text-indigo-300"
+      <div
+        className={
+          showThumbnail ? 'flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4' : undefined
+        }
+      >
+        <div className={showThumbnail ? 'min-w-0 flex-1' : undefined}>
+          <h3
+            className={`text-[17px] leading-snug font-bold tracking-tight ${
+              isRead ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-900 dark:text-zinc-100'
+            }`}
           >
-            <span>{article.title}</span>
-            <ExternalLink
-              className="ml-1 inline-block h-3.5 w-3.5 align-baseline text-stone-400 transition-colors group-hover:text-indigo-500 dark:text-zinc-500 dark:group-hover:text-indigo-400"
-              aria-hidden="true"
-            />
-          </a>
-        ) : (
-          <span>{article.title}</span>
-        )}
-      </h3>
+            {safeUrl ? (
+              <a
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onArticleClick(article)}
+                className="inline items-center gap-1 transition-colors hover:text-indigo-700 dark:hover:text-indigo-300"
+              >
+                <span>{article.title}</span>
+                <ExternalLink
+                  className="ml-1 inline-block h-3.5 w-3.5 align-baseline text-stone-400 transition-colors group-hover:text-indigo-500 dark:text-zinc-500 dark:group-hover:text-indigo-400"
+                  aria-hidden="true"
+                />
+              </a>
+            ) : (
+              <span>{article.title}</span>
+            )}
+          </h3>
 
-      {article.summary && (
-        <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-stone-600 dark:text-zinc-400">
-          {article.summary}
-        </p>
-      )}
+          {article.summary && (
+            <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-stone-600 dark:text-zinc-400">
+              {article.summary}
+            </p>
+          )}
+        </div>
+
+        {thumbnailImg &&
+          (safeUrl ? (
+            <a
+              href={safeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => onArticleClick(article)}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="block w-full shrink-0 overflow-hidden rounded-lg bg-zinc-100 sm:w-36 dark:bg-zinc-800"
+            >
+              {thumbnailImg}
+            </a>
+          ) : (
+            <div className="w-full shrink-0 overflow-hidden rounded-lg bg-zinc-100 sm:w-36 dark:bg-zinc-800">
+              {thumbnailImg}
+            </div>
+          ))}
+      </div>
 
       {keywordOptions.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">

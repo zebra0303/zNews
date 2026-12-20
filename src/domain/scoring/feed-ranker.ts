@@ -68,6 +68,7 @@ export function deduplicateArticles(articles: Article[]): Article[] {
           article.summary.length > existing.summary.length ? article.summary : existing.summary,
         keywords: mergeKeywords(existing.keywords, article.keywords),
         originKeyword: existing.originKeyword ?? article.originKeyword,
+        imageUrl: existing.imageUrl ?? article.imageUrl,
       };
       urlToIndex.set(canonUrl, existingIndex);
       if (hasDedupTitle) {

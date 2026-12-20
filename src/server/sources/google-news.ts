@@ -9,6 +9,7 @@ import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
 import { TtlCache } from '@/server/ttl-cache';
 import {
   asArray,
+  extractRssImageUrl,
   extractTextNode,
   fetchWithTimeout,
   safeIsoDate,
@@ -112,11 +113,14 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
     const defaultLabel = options.lang === 'ko' ? 'Google 뉴스' : 'Google News';
     const sourceLabel = sourceTagText || publisher || defaultLabel;
 
-    const rawDesc = stripHtmlAndDecode(extractTextNode(item.description));
+    const rawContentEncoded = extractTextNode(item['content:encoded']);
+    const rawDescriptionNode = extractTextNode(item.description);
+    const rawDesc = stripHtmlAndDecode(rawDescriptionNode);
     const duplicated = isDuplicateTitleDescription(rawDesc, cleanTitle, publisher, sourceLabel);
     const summary = duplicated
       ? buildFallbackSummary(sourceLabel, options.lang, originTrimmed)
       : truncateText(rawDesc, DESCRIPTION_MAX_LEN);
+    const imageUrl = extractRssImageUrl(item, [rawContentEncoded, rawDescriptionNode]);
 
     const extracted = extractKeywords({
       title: cleanTitle,
@@ -147,6 +151,9 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
     };
     if (originTrimmed) {
       article.originKeyword = originTrimmed;
+    }
+    if (imageUrl) {
+      article.imageUrl = imageUrl;
     }
 
     articles.push(article);

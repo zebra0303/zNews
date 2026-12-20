@@ -22,6 +22,7 @@ function makeArticle(overrides: Partial<Article> & Pick<Article, 'id' | 'title'>
     publishedAt: overrides.publishedAt ?? new Date(BASE_NOW - 30 * 60 * 1000).toISOString(),
     keywords: overrides.keywords ?? [],
     originKeyword: overrides.originKeyword,
+    imageUrl: overrides.imageUrl,
   };
 }
 
@@ -380,5 +381,108 @@ describe('ZNewsApp', () => {
     const header = screen.getByRole('banner');
     const adminLink = within(header).getByRole('link', { name: /관리자/ });
     expect(adminLink).toHaveAttribute('href', '/admin');
+  });
+
+  it('renders a thumbnail when imageUrl is valid, hides it on load error, and omits it when absent', () => {
+    const withImage = makeArticle({
+      id: 'with-img',
+      title: '이미지가 있는 기사 제목',
+      imageUrl: 'https://cdn.example.com/hero.jpg',
+    });
+    const withoutImage = makeArticle({
+      id: 'without-img',
+      title: '이미지가 없는 기사 제목',
+    });
+    const unsafeImage = makeArticle({
+      id: 'unsafe-img',
+      title: '안전하지 않은 이미지 기사',
+      imageUrl: 'javascript:alert(1)',
+    });
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [withImage, withoutImage, unsafeImage],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([withImage, withoutImage, unsafeImage]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const cardWithImage = screen.getByText('이미지가 있는 기사 제목').closest('article')!;
+    const cardWithoutImage = screen.getByText('이미지가 없는 기사 제목').closest('article')!;
+    const cardUnsafeImage = screen.getByText('안전하지 않은 이미지 기사').closest('article')!;
+
+    const img = cardWithImage.querySelector('img');
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute('src', 'https://cdn.example.com/hero.jpg');
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('decoding', 'async');
+    expect(img).toHaveAttribute('referrerpolicy', 'no-referrer');
+
+    expect(cardWithoutImage.querySelector('img')).toBeNull();
+    expect(cardUnsafeImage.querySelector('img')).toBeNull();
+
+    // Image load error hides the thumbnail cleanly
+    fireEvent.error(img!);
+    expect(cardWithImage.querySelector('img')).toBeNull();
+  });
+
+  it('marks an article with 조회됨 badge and data-read="true" immediately when clicked', async () => {
+    const article = makeArticle({
+      id: 'read-test',
+      title: '클릭 후 조회됨으로 표시될 기사',
+      keywords: ['AI'],
+    });
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [article],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([article]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const card = screen.getByText('클릭 후 조회됨으로 표시될 기사').closest('article')!;
+    expect(card).toHaveAttribute('data-read', 'false');
+    expect(within(card).queryByText('조회됨')).not.toBeInTheDocument();
+
+    const headlineLink = within(card).getByRole('link', { name: '클릭 후 조회됨으로 표시될 기사' });
+    fireEvent.click(headlineLink);
+
+    await waitFor(() => {
+      expect(card).toHaveAttribute('data-read', 'true');
+      expect(within(card).getByText('조회됨')).toBeInTheDocument();
+    });
   });
 });

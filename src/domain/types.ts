@@ -16,6 +16,7 @@ export interface Article {
   publishedAt: string;
   keywords: string[];
   originKeyword?: string;
+  imageUrl?: string;
 }
 
 export type InteractionType = 'click' | 'bookmark' | 'like' | 'manual_boost' | 'dislike';

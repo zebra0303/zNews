@@ -5,6 +5,7 @@ import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
 import { TtlCache } from '@/server/ttl-cache';
 import {
   asArray,
+  extractRssImageUrl,
   extractTextNode,
   fetchWithTimeout,
   safeIsoDate,
@@ -39,10 +40,13 @@ export function parseQuantaRssXml(xml: string): Article[] {
     const title = stripHtmlAndDecode(extractTextNode(item.title));
     if (!title) continue;
 
-    const cleanDescription = stripHtmlAndDecode(extractTextNode(item.description));
+    const rawContentEncoded = extractTextNode(item['content:encoded']);
+    const rawDescription = extractTextNode(item.description);
+    const cleanDescription = stripHtmlAndDecode(rawDescription);
     const summary = cleanDescription
       ? truncateText(cleanDescription, QUANTA_SUMMARY_MAX_LEN)
       : title;
+    const imageUrl = extractRssImageUrl(item, [rawContentEncoded, rawDescription]);
 
     const categories = asArray(item.category).map((cat) =>
       stripHtmlAndDecode(extractTextNode(cat)).toLowerCase()
@@ -65,6 +69,7 @@ export function parseQuantaRssXml(xml: string): Article[] {
         title,
         summary: cleanDescription || undefined,
       }),
+      ...(imageUrl ? { imageUrl } : {}),
     });
   }
 

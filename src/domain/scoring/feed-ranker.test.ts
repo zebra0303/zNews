@@ -21,6 +21,7 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
     publishedAt: overrides.publishedAt ?? isoHoursAgo(1),
     keywords: overrides.keywords ?? ['tech'],
     originKeyword: overrides.originKeyword,
+    imageUrl: overrides.imageUrl,
   };
 }
 
@@ -53,6 +54,7 @@ describe('deduplicateArticles', () => {
       summary: 'Much longer and more informative summary from the second feed.',
       keywords: ['ai', 'Transformers', 'Inference', 'CUDA', 'Python', 'Extra'],
       originKeyword: 'AI',
+      imageUrl: 'https://cdn.example.com/merged-hero.jpg',
     });
 
     const result = deduplicateArticles([first, second]);
@@ -62,6 +64,7 @@ describe('deduplicateArticles', () => {
       'Much longer and more informative summary from the second feed.'
     );
     expect(result[0].originKeyword).toBe('AI');
+    expect(result[0].imageUrl).toBe('https://cdn.example.com/merged-hero.jpg');
     expect(result[0].keywords).toHaveLength(8);
     expect(result[0].keywords).toEqual([
       'AI',

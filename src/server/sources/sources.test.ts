@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { TtlCache } from '@/server/ttl-cache';
 import { asArray, extractTextNode, fetchWithTimeout, safeIsoDate } from '@/server/xml-parser';
-import { normalizeHackerNewsItem } from '@/server/sources/hacker-news';
+import { fetchHackerNewsArticles, normalizeHackerNewsItem } from '@/server/sources/hacker-news';
 import { parseArxivXml } from '@/server/sources/arxiv';
 import { parseQuantaRssXml } from '@/server/sources/quanta';
 import {
@@ -226,6 +226,52 @@ describe('parseQuantaRssXml', () => {
     expect(articles[1].category).toBe('science');
     expect(articles[1].summary).toBe('Researchers uncovered an unexpected metabolic pathway.');
   });
+
+  it('extracts imageUrl from media:content, media:thumbnail, enclosure, or HTML img safely', () => {
+    const mediaXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <item>
+      <title>Media Content Article</title>
+      <link>https://www.quantamagazine.org/media-1/</link>
+      <description>Summary 1</description>
+      <media:content url="https://www.quantamagazine.org/video.mp4" medium="video" type="video/mp4" />
+      <media:content url="https://www.quantamagazine.org/hero-1.jpg" medium="image" type="image/jpeg" />
+    </item>
+    <item>
+      <title>Media Thumbnail Article</title>
+      <link>https://www.quantamagazine.org/media-2/</link>
+      <description>Summary 2</description>
+      <media:thumbnail url="https://www.quantamagazine.org/thumb-2.webp" />
+    </item>
+    <item>
+      <title>Enclosure Image Article</title>
+      <link>https://www.quantamagazine.org/media-3/</link>
+      <description>Summary 3</description>
+      <enclosure url="https://www.quantamagazine.org/enclosure-3.png" type="image/png" />
+    </item>
+    <item>
+      <title>Content Encoded Img Article</title>
+      <link>https://www.quantamagazine.org/media-4/</link>
+      <description>Summary 4</description>
+      <content:encoded><![CDATA[<img src="data:image/gif;base64,R0lGODlh" /><img src="https://www.quantamagazine.org/inline-4.jpg?w=800&amp;q=80" alt="Hero" />]]></content:encoded>
+    </item>
+    <item>
+      <title>Unsafe Img Article</title>
+      <link>https://www.quantamagazine.org/media-5/</link>
+      <description><![CDATA[<img src="javascript:alert(1)" /><p>Clean text</p>]]></description>
+    </item>
+  </channel>
+</rss>`;
+
+    const articles = parseQuantaRssXml(mediaXml);
+    expect(articles).toHaveLength(5);
+    expect(articles[0].imageUrl).toBe('https://www.quantamagazine.org/hero-1.jpg');
+    expect(articles[1].imageUrl).toBe('https://www.quantamagazine.org/thumb-2.webp');
+    expect(articles[2].imageUrl).toBe('https://www.quantamagazine.org/enclosure-3.png');
+    expect(articles[3].imageUrl).toBe('https://www.quantamagazine.org/inline-4.jpg?w=800&q=80');
+    expect(articles[4].imageUrl).toBeUndefined();
+  });
 });
 
 describe('Google News RSS adapter', () => {
@@ -323,6 +369,71 @@ describe('Google News RSS adapter', () => {
     expect(articles[0].category).toBe('tech');
     expect(articles[0].language).toBe('ko');
     expect(articles[0].originKeyword).toBeUndefined();
+  });
+
+  it('extracts RSS imageUrl from Google News items when media tags or img exist', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <item>
+      <title>차세대 GPU 아키텍처 공개 - 지디넷코리아</title>
+      <link>https://news.google.com/rss/articles/ko-img-1</link>
+      <pubDate>Fri, 19 Dec 2026 12:00:00 GMT</pubDate>
+      <media:thumbnail url="https://cdn.example.com/gpu-thumb.jpg" />
+      <description><![CDATA[<p>새로운 GPU가 전력 효율을 2배 높였습니다.</p>]]></description>
+    </item>
+  </channel>
+</rss>`;
+
+    const articles = parseGoogleNewsRssXml(xml, {
+      lang: 'ko',
+      category: 'tech',
+      limit: 5,
+    });
+    expect(articles).toHaveLength(1);
+    expect(articles[0].imageUrl).toBe('https://cdn.example.com/gpu-thumb.jpg');
+    expect(articles[0].summary).toBe('새로운 GPU가 전력 효율을 2배 높였습니다.');
+  });
+});
+
+describe('fetchHackerNewsArticles OG enrichment', () => {
+  it('enriches top external HN articles with og:image and og:description while keeping score/comments', async () => {
+    const externalUrl = 'https://hn-og-source-test.example.com/article-99';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('hacker-news.firebaseio.com/v0/topstories.json')) {
+        return new Response(JSON.stringify([9901]), { status: 200 });
+      }
+      if (url.includes('hacker-news.firebaseio.com/v0/item/9901.json')) {
+        return new Response(
+          JSON.stringify({
+            id: 9901,
+            type: 'story',
+            title: 'Zero-Copy Parsers in Practice',
+            url: externalUrl,
+            time: 1766196000,
+            score: 315,
+            descendants: 72,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === externalUrl) {
+        return new Response(
+          '<html><head><meta property="og:image" content="https://cdn.example.com/hn-9901.jpg"><meta property="og:description" content="Benchmarking zero-copy parser techniques across real production workloads."></head></html>',
+          { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const articles = await fetchHackerNewsArticles(true);
+    expect(articles).toHaveLength(1);
+    expect(articles[0].imageUrl).toBe('https://cdn.example.com/hn-9901.jpg');
+    expect(articles[0].summary).toBe(
+      'Benchmarking zero-copy parser techniques across real production workloads. (315 points · 72 comments)'
+    );
   });
 });
 

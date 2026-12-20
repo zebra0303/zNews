@@ -2,6 +2,7 @@ import { extractKeywords } from '@/domain/keywords/extractor';
 import { stripHtmlAndDecode } from '@/domain/keywords/normalizer';
 import type { Article } from '@/domain/types';
 import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
+import { enrichArticlesWithOpenGraph } from '@/server/og-enricher';
 import { TtlCache } from '@/server/ttl-cache';
 import { fetchWithTimeout, safeIsoDate, truncateText } from '@/server/xml-parser';
 
@@ -109,8 +110,10 @@ export async function fetchHackerNewsArticles(bypassCache = false): Promise<Arti
     }
   }
 
-  if (articles.length > 0 || targetIds.length === 0) {
-    hnCache.set(cacheKey, articles, HN_CACHE_TTL_MS);
+  const enriched = await enrichArticlesWithOpenGraph(articles);
+
+  if (enriched.length > 0 || targetIds.length === 0) {
+    hnCache.set(cacheKey, enriched, HN_CACHE_TTL_MS);
   }
-  return articles;
+  return enriched;
 }
