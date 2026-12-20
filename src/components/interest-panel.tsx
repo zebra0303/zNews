@@ -157,10 +157,9 @@ export function InterestPanel({
           </div>
         ) : (
           <ul className="space-y-2.5">
-            {visibleKeywords.map((item, idx) => {
+            {visibleKeywords.map((item) => {
               const barPercent = Math.max(6, Math.min(100, Math.round((item.score / maxScore) * 100)));
-              const isDynamicActive =
-                idx < settings.maxDynamicKeywords && activeDynamicKeywords.has(item.keyword);
+              const isDynamicActive = activeDynamicKeywords.has(item.keyword);
               const isFiltered = normalizedFilter === normalizeKeyword(item.keyword);
               const isPinned = item.status === 'pinned';
 

@@ -295,7 +295,7 @@ describe('useNewsStore', () => {
     expect((await skipRepo.getSettings()).onboardingCompleted).toBe(true);
   });
 
-  it('dismissArticle hides the article, applies -1.5 negative affinity, and supports quickExclusion & clear', async () => {
+  it('dismissArticle applies -1.5 negative affinity for plain dismiss and skips dislike on quickExclusion rules', async () => {
     const repo = new MemoryRepository();
     const coinA = makeArticle({
       id: 'coin-1',
@@ -307,35 +307,60 @@ describe('useNewsStore', () => {
       title: '코인 시장 전망',
       keywords: ['코인'],
     });
+    const iphoneStock = makeArticle({
+      id: 'iphone-stock',
+      title: '아이폰18 주가 급락',
+      keywords: ['아이폰18', '주가'],
+    });
+    const iphoneTech = makeArticle({
+      id: 'iphone-tech',
+      title: '아이폰18 신규 카메라 공개',
+      keywords: ['아이폰18', '카메라'],
+    });
     const reactArticle = makeArticle({
       id: 'react-1',
       title: 'React 20 발표',
       keywords: ['React'],
     });
-    const rumorArticle = makeArticle({
-      id: 'rumor-1',
-      title: '삼성 갤럭시 찌라시 요약',
-      keywords: ['갤럭시'],
-    });
 
     const fetcher = vi.fn<typeof fetch>(async () =>
-      jsonResponse(makeDefaultResponse([coinA, coinB, reactArticle, rumorArticle]))
+      jsonResponse(makeDefaultResponse([coinA, coinB, iphoneStock, iphoneTech, reactArticle]))
     );
 
     const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
     await store.getState().hydrate();
 
-    await store.getState().dismissArticle(coinA, { excludePhrase: '찌라시' });
+    // Conditional quickExclusion adds rule + dismissal WITHOUT recording a -1.5 dislike event
+    await store.getState().dismissArticle(iphoneStock, {
+      targetKeyword: '아이폰18',
+      targetDisplayLabel: '아이폰18',
+      excludePhrase: '주가',
+    });
+
+    expect(store.getState().dismissedArticleIds).toContain('iphone-stock');
+    expect(store.getState().exclusionRules).toHaveLength(1);
+    expect(store.getState().exclusionRules[0]).toMatchObject({
+      targetKeyword: '아이폰18',
+      excludePhrase: '주가',
+    });
+    expect(store.getState().negativeAffinities['아이폰18']).toBeUndefined();
+    expect(store.getState().events).toHaveLength(0);
+    expect(store.getState().getVisibleArticles().map((a) => a.id)).toContain('iphone-tech');
+    expect(store.getState().getVisibleArticles().map((a) => a.id)).not.toContain('iphone-stock');
+
+    // Plain dismiss (without excludePhrase) still applies -1.5 negative affinity
+    await store.getState().dismissArticle(coinA);
 
     const state = store.getState();
     expect(state.dismissedArticleIds).toContain('coin-1');
     expect(state.negativeAffinities['코인']).toBe(-1.5);
-    expect(state.exclusionRules).toHaveLength(1);
-    expect(state.exclusionRules[0].excludePhrase).toBe('찌라시');
 
-    // coin-1 dismissed, coin-2 suppressed by -1.5 negative affinity, rumor-1 excluded by quick phrase
+    // coin-1 dismissed, coin-2 suppressed by -1.5 negative affinity, iphone-stock excluded by rule
     const visibleIds = state.getVisibleArticles().map((a) => a.id);
-    expect(visibleIds).toEqual(['react-1']);
+    expect(visibleIds).toEqual(expect.arrayContaining(['iphone-tech', 'react-1']));
+    expect(visibleIds).not.toContain('coin-1');
+    expect(visibleIds).not.toContain('coin-2');
+    expect(visibleIds).not.toContain('iphone-stock');
 
     await store.getState().clearDismissedArticles();
     expect(store.getState().dismissedArticleIds).toEqual([]);
@@ -602,7 +627,8 @@ describe('useNewsStore', () => {
     await store.getState().hydrate();
     await store.getState().toggleBookmark(article);
     await store.getState().dismissArticle(article, { excludePhrase: '주가' });
-    // Push net affinity strictly negative even with bookmark weight (+2.5 - 1.5 - 1.5 - 1.5 = -2.0)
+    // Quick exclusion skips dislike; push net affinity strictly negative with 3 plain dismisses (+2.5 - 4.5 = -2.0)
+    await store.getState().dismissArticle(article);
     await store.getState().dismissArticle(article);
     await store.getState().dismissArticle(article);
     expect(store.getState().negativeAffinities['코인']).toBe(-2);

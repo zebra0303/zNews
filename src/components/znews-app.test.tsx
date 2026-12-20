@@ -254,33 +254,15 @@ describe('ZNewsApp', () => {
       keywords: ['아이폰18', '칩셋'],
     });
 
-    const nowMs = Date.now();
     useNewsStore.setState({
       isHydrated: true,
-      events: [
-        {
-          id: 'seed-iphone-18',
-          articleId: 'manual:아이폰18',
-          keywords: ['아이폰18'],
-          weight: 3.0,
-          type: 'manual_boost',
-          timestamp: nowMs,
-        },
-      ],
+      events: [],
       bookmarks: [],
       rules: [],
       exclusionRules: [],
       dismissedArticleIds: [],
       settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
-      keywordScores: [
-        {
-          keyword: '아이폰18',
-          displayLabel: '아이폰18',
-          score: 3.0,
-          rawEventCount: 1,
-          lastInteractedAt: nowMs,
-        },
-      ],
+      keywordScores: [],
       negativeAffinities: {},
       defaultArticles: [stockArticleA, stockArticleB, techArticle],
       dynamicArticlesByKey: {},
@@ -316,6 +298,58 @@ describe('ZNewsApp', () => {
     });
 
     expect(screen.getByText('아이폰18 신규 공정 칩셋 성능 벤치마크')).toBeInTheDocument();
+    expect(useNewsStore.getState().negativeAffinities['아이폰18']).toBeUndefined();
+  });
+
+  it('shows 검색 활성 badge only for keywords active under the selected language filter', () => {
+    const nowMs = Date.now();
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true, maxDynamicKeywords: 1 },
+      keywordScores: [
+        {
+          keyword: '아이폰18',
+          displayLabel: '아이폰18',
+          score: 5.0,
+          rawEventCount: 2,
+          lastInteractedAt: nowMs,
+        },
+        {
+          keyword: 'gpt-5',
+          displayLabel: 'GPT-5',
+          score: 3.0,
+          rawEventCount: 1,
+          lastInteractedAt: nowMs,
+        },
+      ],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: null,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'en',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const sidebar = screen.getByRole('complementary', { name: '관심사 및 설정' });
+    const koreanItem = within(sidebar).getByText('아이폰18').closest('li');
+    const englishItem = within(sidebar).getByText('GPT-5').closest('li');
+
+    expect(koreanItem).not.toBeNull();
+    expect(englishItem).not.toBeNull();
+    expect(within(koreanItem!).queryByText('검색 활성')).not.toBeInTheDocument();
+    expect(within(englishItem!).getByText('검색 활성')).toBeInTheDocument();
   });
 
   it('renders an Admin link pointing to /admin in the header', () => {

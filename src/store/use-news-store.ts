@@ -699,22 +699,24 @@ export function createNewsStore(deps: StoreDeps = {}) {
       await enqueueMutation(async () => {
         const timestamp = now();
         const repo = await getRepo();
-        const dislikeEvent: InteractionEvent = {
-          id: createId('ev', timestamp),
-          articleId: article.id,
-          keywords: resolveArticleKeywords(article),
-          weight: EVENT_WEIGHTS.dislike,
-          type: 'dislike',
-          timestamp,
-        };
         const rule = quickExclusion ? buildExclusionRule(quickExclusion, timestamp) : null;
+        const dislikeEvent: InteractionEvent | null = rule
+          ? null
+          : {
+              id: createId('ev', timestamp),
+              articleId: article.id,
+              keywords: resolveArticleKeywords(article),
+              weight: EVENT_WEIGHTS.dislike,
+              type: 'dislike',
+              timestamp,
+            };
 
-        const writes: Promise<void>[] = [
-          repo.addDismissedArticleId(article.id),
-          repo.addEvent(dislikeEvent),
-        ];
+        const writes: Promise<void>[] = [repo.addDismissedArticleId(article.id)];
         if (rule) {
           writes.push(repo.addExclusionRule(rule));
+        }
+        if (dislikeEvent) {
+          writes.push(repo.addEvent(dislikeEvent));
         }
         await Promise.all(writes);
 
@@ -722,13 +724,15 @@ export function createNewsStore(deps: StoreDeps = {}) {
           const dismissedArticleIds = state.dismissedArticleIds.includes(article.id)
             ? state.dismissedArticleIds
             : [...state.dismissedArticleIds, article.id];
-          const events = [...state.events, dislikeEvent];
+          const events = dislikeEvent ? [...state.events, dislikeEvent] : state.events;
           const exclusionRules = rule ? [rule, ...state.exclusionRules] : state.exclusionRules;
           return {
             dismissedArticleIds,
             events,
             exclusionRules,
-            ...computeAffinityState(events, state.rules, state.settings, timestamp),
+            ...(dislikeEvent
+              ? computeAffinityState(events, state.rules, state.settings, timestamp)
+              : {}),
           };
         });
       });
