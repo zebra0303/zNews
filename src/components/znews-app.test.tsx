@@ -1,0 +1,350 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Article, DefaultFeedsResponse, SearchFeedsResponse } from '@/domain/types';
+import { DEFAULT_USER_SETTINGS } from '@/repositories/types';
+import { useNewsStore } from '@/store/use-news-store';
+import { ZNewsApp } from './znews-app';
+
+const BASE_NOW = Date.parse('2026-12-20T03:00:00.000Z');
+
+function makeArticle(overrides: Partial<Article> & Pick<Article, 'id' | 'title'>): Article {
+  return {
+    id: overrides.id,
+    title: overrides.title,
+    summary: overrides.summary ?? `${overrides.title} 요약 내용입니다.`,
+    url: overrides.url ?? `https://example.com/${overrides.id}`,
+    source: overrides.source ?? 'google-news-ko',
+    sourceLabel: overrides.sourceLabel ?? 'Google News',
+    category: overrides.category ?? 'tech',
+    language: overrides.language ?? 'ko',
+    publishedAt: overrides.publishedAt ?? new Date(BASE_NOW - 30 * 60 * 1000).toISOString(),
+    keywords: overrides.keywords ?? [],
+    originKeyword: overrides.originKeyword,
+  };
+}
+
+function makeDefaultResponse(articles: Article[]): DefaultFeedsResponse {
+  return {
+    articles,
+    sourceStatuses: {
+      hn: { ok: true, count: articles.filter((a) => a.source === 'hn').length },
+      arxiv: { ok: true, count: articles.filter((a) => a.source === 'arxiv').length },
+      quanta: { ok: true, count: articles.filter((a) => a.source === 'quanta').length },
+      googleNewsKo: {
+        ok: true,
+        count: articles.filter((a) => a.source === 'google-news-ko').length,
+      },
+    },
+    fetchedAt: new Date(BASE_NOW).toISOString(),
+  };
+}
+
+function makeSearchResponse(
+  query: string,
+  lang: 'ko' | 'en',
+  articles: Article[]
+): SearchFeedsResponse {
+  return {
+    query,
+    lang,
+    articles,
+    fetchedAt: new Date(BASE_NOW).toISOString(),
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function toRequestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+describe('ZNewsApp', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows onboarding modal for first-time visitors, searches submitted keywords, closes modal, and renders fetched articles', async () => {
+    const requestedSearchQueries: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(toRequestUrl(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(
+          makeDefaultResponse([
+            makeArticle({
+              id: 'default-1',
+              title: '기본 테크 브리핑',
+              keywords: ['테크'],
+            }),
+          ])
+        );
+      }
+      if (url.pathname === '/api/feeds/search') {
+        const q = url.searchParams.get('q') ?? '';
+        const lang = url.searchParams.get('lang') === 'en' ? 'en' : 'ko';
+        requestedSearchQueries.push(q);
+
+        if (q === '아이폰18') {
+          return jsonResponse(
+            makeSearchResponse(q, lang, [
+              makeArticle({
+                id: 'iphone-18-news',
+                title: '아이폰18 카메라 모듈 대규모 업그레이드 전망',
+                keywords: ['아이폰18', '카메라'],
+                originKeyword: '아이폰18',
+              }),
+            ])
+          );
+        }
+        return jsonResponse(
+          makeSearchResponse(q, lang, [
+            makeArticle({
+              id: 'gpt-5-news',
+              title: 'GPT-5 Reasoning Benchmarks Published',
+              language: 'en',
+              source: 'google-news-en',
+              keywords: ['GPT-5'],
+              originKeyword: 'GPT-5',
+            }),
+          ])
+        );
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Ensure fresh unhydrated state so hydrate() loads the empty repository.
+    useNewsStore.setState({
+      isHydrated: false,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: false },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: null,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const heading = await screen.findByText('관심 키워드로 맞춤 뉴스 시작하기');
+    const dialog = heading.closest('dialog');
+    expect(dialog).not.toBeNull();
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).toHaveAttribute('closedby', 'any');
+
+    const input = within(dialog!).getByPlaceholderText(/아이폰18/);
+    const addButton = within(dialog!).getByRole('button', { name: '추가' });
+
+    fireEvent.change(input, { target: { value: '아이폰18' } });
+    fireEvent.click(addButton);
+
+    fireEvent.change(input, { target: { value: 'GPT-5' } });
+    fireEvent.click(addButton);
+
+    expect(within(dialog!).getByText('2 / 10')).toBeInTheDocument();
+
+    const submitButton = within(dialog!).getByRole('button', {
+      name: '이 키워드로 시작하기 (2개)',
+    });
+    fireEvent.click(submitButton);
+
+    await waitFor(() => {
+      expect(requestedSearchQueries).toEqual(expect.arrayContaining(['아이폰18', 'GPT-5']));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('관심 키워드로 맞춤 뉴스 시작하기')).not.toBeVisible();
+    });
+
+    expect(
+      await screen.findByText('아이폰18 카메라 모듈 대규모 업그레이드 전망')
+    ).toBeInTheDocument();
+  });
+
+  it('immediately hides an article when clicking 관심 없음', async () => {
+    const targetArticle = makeArticle({
+      id: 'dismiss-target',
+      title: '숨길 광고성 기사 제목',
+      keywords: ['마케팅'],
+    });
+    const keepArticle = makeArticle({
+      id: 'keep-article',
+      title: '남아 있어야 할 양자컴퓨터 뉴스',
+      keywords: ['양자컴퓨터'],
+    });
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [targetArticle, keepArticle],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([targetArticle, keepArticle]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const card = screen.getByText('숨길 광고성 기사 제목').closest('article');
+    expect(card).not.toBeNull();
+
+    fireEvent.click(within(card!).getByRole('button', { name: /관심 없음/ }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('숨길 광고성 기사 제목')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('남아 있어야 할 양자컴퓨터 뉴스')).toBeInTheDocument();
+  });
+
+  it('hides matching articles immediately when applying an inline 문구 제외 rule', async () => {
+    const stockArticleA = makeArticle({
+      id: 'stock-a',
+      title: '아이폰18 출시 기대에 관련주 주가 급등',
+      summary: '부품주 주가 변동성이 커졌습니다.',
+      keywords: ['아이폰18', '주가'],
+    });
+    const stockArticleB = makeArticle({
+      id: 'stock-b',
+      title: '아이폰18 부품 공급사 주가 분석',
+      summary: '증권가 주가 전망 요약',
+      keywords: ['아이폰18', '공급망'],
+    });
+    const techArticle = makeArticle({
+      id: 'iphone-tech',
+      title: '아이폰18 신규 공정 칩셋 성능 벤치마크',
+      summary: '전성비와 GPU 성능이 대폭 개선되었습니다.',
+      keywords: ['아이폰18', '칩셋'],
+    });
+
+    const nowMs = Date.now();
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [
+        {
+          id: 'seed-iphone-18',
+          articleId: 'manual:아이폰18',
+          keywords: ['아이폰18'],
+          weight: 3.0,
+          type: 'manual_boost',
+          timestamp: nowMs,
+        },
+      ],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [
+        {
+          keyword: '아이폰18',
+          displayLabel: '아이폰18',
+          score: 3.0,
+          rawEventCount: 1,
+          lastInteractedAt: nowMs,
+        },
+      ],
+      negativeAffinities: {},
+      defaultArticles: [stockArticleA, stockArticleB, techArticle],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([stockArticleA, stockArticleB, techArticle])
+        .sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const card = screen.getByText('아이폰18 출시 기대에 관련주 주가 급등').closest('article');
+    expect(card).not.toBeNull();
+
+    fireEvent.click(within(card!).getByRole('button', { name: /문구 제외/ }));
+
+    const targetSelect = within(card!).getByLabelText('대상 키워드');
+    expect(targetSelect).toHaveValue('아이폰18');
+
+    const phraseInput = within(card!).getByLabelText('제외할 문구');
+    fireEvent.change(phraseInput, { target: { value: '주가' } });
+
+    fireEvent.click(within(card!).getByRole('button', { name: '규칙 적용 & 숨기기' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('아이폰18 출시 기대에 관련주 주가 급등')).not.toBeInTheDocument();
+      expect(screen.queryByText('아이폰18 부품 공급사 주가 분석')).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByText('아이폰18 신규 공정 칩셋 성능 벤치마크')).toBeInTheDocument();
+  });
+
+  it('renders an Admin link pointing to /admin in the header', () => {
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: null,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const header = screen.getByRole('banner');
+    const adminLink = within(header).getByRole('link', { name: /관리자/ });
+    expect(adminLink).toHaveAttribute('href', '/admin');
+  });
+});

@@ -1,0 +1,388 @@
+'use client';
+
+import {
+  ArrowRight,
+  EyeOff,
+  Pin,
+  PinOff,
+  Plus,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import Link from 'next/link';
+import { type FormEvent, type KeyboardEvent, useId, useMemo, useState } from 'react';
+import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import {
+  MAX_HALF_LIFE_DAYS,
+  MIN_HALF_LIFE_DAYS,
+  selectDynamicQuerySpecs,
+} from '@/domain/scoring/time-decay';
+import type { FeedLanguageFilter, KeywordRule, KeywordScore, UserSettings } from '@/domain/types';
+
+export interface InterestPanelProps {
+  keywordScores: KeywordScore[];
+  mutedRules: KeywordRule[];
+  settings: UserSettings;
+  selectedLanguage: FeedLanguageFilter;
+  activeKeywordFilter: string | null;
+  eventsCount: number;
+  exclusionRulesCount: number;
+  dismissedCount: number;
+  onAddManualKeyword: (keyword: string) => void | Promise<void>;
+  onSelectKeywordFilter: (keyword: string | null) => void;
+  onTogglePinKeyword: (keyword: string, displayLabel: string) => void | Promise<void>;
+  onMuteKeyword: (keyword: string, displayLabel: string) => void | Promise<void>;
+  onUnmuteKeyword: (keyword: string) => void | Promise<void>;
+  onChangeHalfLifeDays: (days: number) => void | Promise<void>;
+  onReopenOnboarding: () => void;
+  onResetHistory: () => void | Promise<void>;
+}
+
+const SIDEBAR_LEADERBOARD_LIMIT = 15;
+
+export function InterestPanel({
+  keywordScores,
+  mutedRules,
+  settings,
+  selectedLanguage,
+  activeKeywordFilter,
+  eventsCount,
+  exclusionRulesCount,
+  dismissedCount,
+  onAddManualKeyword,
+  onSelectKeywordFilter,
+  onTogglePinKeyword,
+  onMuteKeyword,
+  onUnmuteKeyword,
+  onChangeHalfLifeDays,
+  onReopenOnboarding,
+  onResetHistory,
+}: InterestPanelProps) {
+  const manualInputId = useId();
+  const sliderId = useId();
+  const [manualInput, setManualInput] = useState('');
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  const visibleKeywords = useMemo(
+    () => keywordScores.slice(0, SIDEBAR_LEADERBOARD_LIMIT),
+    [keywordScores]
+  );
+
+  const maxScore = useMemo(() => {
+    const first = visibleKeywords[0]?.score ?? 1;
+    return Math.max(first, 1);
+  }, [visibleKeywords]);
+
+  const activeDynamicKeywords = useMemo(() => {
+    const specs = selectDynamicQuerySpecs(
+      keywordScores,
+      settings.maxDynamicKeywords,
+      selectedLanguage
+    );
+    return new Set(specs.map((spec) => spec.keyword));
+  }, [keywordScores, settings.maxDynamicKeywords, selectedLanguage]);
+
+  const normalizedFilter = activeKeywordFilter ? normalizeKeyword(activeKeywordFilter) : null;
+
+  const submitManualKeywords = async () => {
+    const parts = manualInput
+      .split(/[,\n，]+/)
+      .map((item) => item.trim())
+      .filter((item) => normalizeKeyword(item).length >= 2);
+    if (parts.length === 0) return;
+
+    setManualInput('');
+    for (const part of parts) {
+      await onAddManualKeyword(part);
+    }
+  };
+
+  const handleManualSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitManualKeywords();
+  };
+
+  const handleManualKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void submitManualKeywords();
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    await onResetHistory();
+    setConfirmingReset(false);
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold tracking-tight text-stone-900 dark:text-zinc-100">
+            관심 키워드 리더보드
+          </h2>
+          <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-stone-600 dark:bg-zinc-800 dark:text-zinc-300">
+            {keywordScores.length}개
+          </span>
+        </div>
+
+        <form onSubmit={handleManualSubmit} className="mb-4 flex gap-1.5">
+          <label htmlFor={manualInputId} className="sr-only">
+            관심 키워드 추가
+          </label>
+          <input
+            id={manualInputId}
+            type="text"
+            value={manualInput}
+            onChange={(e) => setManualInput(e.target.value)}
+            onKeyDown={handleManualKeyDown}
+            placeholder="관심 키워드 추가 (예: 아이폰18, GPT-5)"
+            className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-stone-50 px-3 py-1.5 text-xs text-stone-900 placeholder:text-stone-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+          />
+          <button
+            type="submit"
+            disabled={manualInput.trim().length < 2}
+            aria-label="키워드 추가"
+            className="inline-flex shrink-0 items-center justify-center rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </form>
+
+        {visibleKeywords.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-stone-200 bg-stone-50 px-3 py-5 text-center text-xs leading-relaxed text-stone-500 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-400">
+            아직 학습된 키워드가 없습니다.
+            <br />
+            키워드를 직접 추가하거나 기사를 클릭해 보세요.
+          </div>
+        ) : (
+          <ul className="space-y-2.5">
+            {visibleKeywords.map((item, idx) => {
+              const barPercent = Math.max(6, Math.min(100, Math.round((item.score / maxScore) * 100)));
+              const isDynamicActive =
+                idx < settings.maxDynamicKeywords && activeDynamicKeywords.has(item.keyword);
+              const isFiltered = normalizedFilter === normalizeKeyword(item.keyword);
+              const isPinned = item.status === 'pinned';
+
+              return (
+                <li
+                  key={item.keyword}
+                  className={`rounded-xl border px-2.5 py-2 transition-colors ${
+                    isFiltered
+                      ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-400/40 dark:bg-indigo-500/15'
+                      : 'border-stone-100 bg-stone-50/60 hover:border-stone-200 dark:border-zinc-800/80 dark:bg-zinc-950/40 dark:hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectKeywordFilter(isFiltered ? null : item.displayLabel)
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                    >
+                      <span className="truncate text-xs font-semibold text-stone-900 hover:text-indigo-700 dark:text-zinc-100 dark:hover:text-indigo-300">
+                        {item.displayLabel}
+                      </span>
+                      {isPinned && (
+                        <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+                          고정
+                        </span>
+                      )}
+                      {isDynamicActive && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200">
+                          <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                          검색 활성
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="min-w-9 text-right text-xs font-bold tabular-nums text-stone-700 dark:text-zinc-300">
+                        {item.score.toFixed(1)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void onTogglePinKeyword(item.keyword, item.displayLabel)}
+                        aria-label={
+                          isPinned
+                            ? `${item.displayLabel} 고정 해제`
+                            : `${item.displayLabel} 고정`
+                        }
+                        title={isPinned ? '고정 해제' : '상단 고정'}
+                        className={`rounded p-1 transition-colors ${
+                          isPinned
+                            ? 'text-amber-600 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-500/20'
+                            : 'text-stone-400 hover:bg-stone-200/70 hover:text-stone-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+                        }`}
+                      >
+                        {isPinned ? (
+                          <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onMuteKeyword(item.keyword, item.displayLabel)}
+                        aria-label={`${item.displayLabel} 숨김`}
+                        title="키워드 숨김"
+                        className="rounded p-1 text-stone-400 transition-colors hover:bg-stone-200/70 hover:text-stone-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                      >
+                        <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-200/80 dark:bg-zinc-800">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        isDynamicActive
+                          ? 'bg-indigo-600 dark:bg-indigo-400'
+                          : 'bg-stone-400 dark:bg-zinc-500'
+                      }`}
+                      style={{ width: `${barPercent}%` }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <div className="mt-4 border-t border-stone-100 pt-3 dark:border-zinc-800">
+          <Link
+            href="/admin"
+            className="inline-flex w-full items-center justify-between rounded-lg bg-stone-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 dark:bg-zinc-950/60 dark:text-indigo-300 dark:hover:bg-indigo-500/15"
+          >
+            <span>Top 30 전체 관리</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
+        <div className="mb-2 flex items-center justify-between">
+          <label
+            htmlFor={sliderId}
+            className="text-sm font-bold tracking-tight text-stone-900 dark:text-zinc-100"
+          >
+            시간 감쇠 반감기 (H)
+          </label>
+          <span className="text-xs font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
+            {settings.halfLifeDays}일
+          </span>
+        </div>
+
+        <input
+          id={sliderId}
+          type="range"
+          min={MIN_HALF_LIFE_DAYS}
+          max={MAX_HALF_LIFE_DAYS}
+          step={1}
+          value={settings.halfLifeDays}
+          onChange={(e) => void onChangeHalfLifeDays(Number(e.target.value))}
+          className="w-full cursor-pointer"
+        />
+
+        <div className="mt-1 flex justify-between text-[10px] tabular-nums text-stone-500 dark:text-zinc-400">
+          <span>{MIN_HALF_LIFE_DAYS}일 (빠른 반영)</span>
+          <span>{MAX_HALF_LIFE_DAYS}일 (장기 취향)</span>
+        </div>
+
+        <div className="mt-3 rounded-xl bg-stone-50 px-3 py-2 text-[11px] text-stone-600 dark:bg-zinc-950/70 dark:text-zinc-400">
+          <p className="font-mono font-medium text-stone-800 dark:text-zinc-200">
+            Score = Σ w · 0.5^(Δt / H)
+          </p>
+          <p className="mt-1 tabular-nums">
+            누적 상호작용 <strong className="font-semibold">{eventsCount}건</strong> · 현재 H ={' '}
+            {settings.halfLifeDays}일
+          </p>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-stone-700 dark:text-zinc-300">제외 규칙 요약</span>
+          <Link
+            href="/admin"
+            className="font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+          >
+            규칙 관리
+          </Link>
+        </div>
+        <p className="text-xs tabular-nums text-stone-500 dark:text-zinc-400">
+          활성 제외 규칙 <strong className="font-semibold text-stone-800 dark:text-zinc-200">{exclusionRulesCount}개</strong> ·
+          숨긴 기사 <strong className="font-semibold text-stone-800 dark:text-zinc-200">{dismissedCount}건</strong>
+        </p>
+
+        <button
+          type="button"
+          onClick={onReopenOnboarding}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+          초기 키워드 다시 설정
+        </button>
+
+        {mutedRules.length > 0 && (
+          <div className="border-t border-stone-100 pt-3 dark:border-zinc-800">
+            <p className="mb-2 text-[11px] font-semibold text-stone-600 dark:text-zinc-400">
+              숨긴 키워드 ({mutedRules.length})
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {mutedRules.map((rule) => (
+                <button
+                  key={rule.keyword}
+                  type="button"
+                  onClick={() => void onUnmuteKeyword(rule.keyword)}
+                  className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-medium text-stone-600 transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-indigo-400/60 dark:hover:text-indigo-300"
+                >
+                  <span>{rule.displayLabel}</span>
+                  <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-300">
+                    복원
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="border-t border-stone-100 pt-3 dark:border-zinc-800">
+          {!confirmingReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmingReset(true)}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-stone-500 transition-colors hover:bg-rose-50 hover:text-rose-700 dark:text-zinc-400 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              관심 기록 초기화
+            </button>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-400/30 dark:bg-rose-500/10">
+              <p className="text-[11px] leading-relaxed font-medium text-rose-800 dark:text-rose-200">
+                북마크는 유지됩니다. 클릭·좋아요·감점 기록을 초기화할까요?
+              </p>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmReset()}
+                  className="flex-1 rounded-lg bg-rose-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 dark:bg-rose-500 dark:hover:bg-rose-400"
+                >
+                  초기화 확인
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(false)}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,211 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import { useNewsStore } from '@/store/use-news-store';
+import { FeedList } from './feed-list';
+import { HeaderBar } from './header-bar';
+import { InterestPanel } from './interest-panel';
+import { MobileInterestDrawer } from './mobile-interest-drawer';
+import { OnboardingModal } from './onboarding-modal';
+
+export function ZNewsApp() {
+  const isHydrated = useNewsStore((s) => s.isHydrated);
+  const events = useNewsStore((s) => s.events);
+  const bookmarks = useNewsStore((s) => s.bookmarks);
+  const rules = useNewsStore((s) => s.rules);
+  const exclusionRules = useNewsStore((s) => s.exclusionRules);
+  const dismissedArticleIds = useNewsStore((s) => s.dismissedArticleIds);
+  const settings = useNewsStore((s) => s.settings);
+  const keywordScores = useNewsStore((s) => s.keywordScores);
+  const negativeAffinities = useNewsStore((s) => s.negativeAffinities);
+  const defaultArticles = useNewsStore((s) => s.defaultArticles);
+  const dynamicArticlesByKey = useNewsStore((s) => s.dynamicArticlesByKey);
+  const sourceStatuses = useNewsStore((s) => s.sourceStatuses);
+  const isLoadingDefault = useNewsStore((s) => s.isLoadingDefault);
+  const defaultError = useNewsStore((s) => s.defaultError);
+  const activeDynamicQueries = useNewsStore((s) => s.activeDynamicQueries);
+  const selectedCategory = useNewsStore((s) => s.selectedCategory);
+  const selectedLanguage = useNewsStore((s) => s.selectedLanguage);
+  const activeKeywordFilter = useNewsStore((s) => s.activeKeywordFilter);
+  const showOnboardingOverride = useNewsStore((s) => s.showOnboardingOverride);
+
+  const hydrate = useNewsStore((s) => s.hydrate);
+  const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
+  const completeOnboarding = useNewsStore((s) => s.completeOnboarding);
+  const reopenOnboarding = useNewsStore((s) => s.reopenOnboarding);
+  const closeOnboarding = useNewsStore((s) => s.closeOnboarding);
+  const recordArticleClick = useNewsStore((s) => s.recordArticleClick);
+  const toggleLike = useNewsStore((s) => s.toggleLike);
+  const toggleBookmark = useNewsStore((s) => s.toggleBookmark);
+  const dismissArticle = useNewsStore((s) => s.dismissArticle);
+  const addManualKeyword = useNewsStore((s) => s.addManualKeyword);
+  const togglePinKeyword = useNewsStore((s) => s.togglePinKeyword);
+  const muteKeyword = useNewsStore((s) => s.muteKeyword);
+  const unmuteKeyword = useNewsStore((s) => s.unmuteKeyword);
+  const setHalfLifeDays = useNewsStore((s) => s.setHalfLifeDays);
+  const resetHistory = useNewsStore((s) => s.resetHistory);
+  const setSelectedCategory = useNewsStore((s) => s.setSelectedCategory);
+  const setSelectedLanguage = useNewsStore((s) => s.setSelectedLanguage);
+  const setActiveKeywordFilter = useNewsStore((s) => s.setActiveKeywordFilter);
+
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
+
+  const visibleArticles = useMemo(
+    () => useNewsStore.getState().getVisibleArticles(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      selectedCategory,
+      selectedLanguage,
+      activeKeywordFilter,
+      bookmarks,
+      defaultArticles,
+      dynamicArticlesByKey,
+      keywordScores,
+      settings,
+      exclusionRules,
+      dismissedArticleIds,
+      negativeAffinities,
+    ]
+  );
+
+  const likedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const event of events) {
+      if (event.type === 'like') ids.add(event.articleId);
+    }
+    return ids;
+  }, [events]);
+
+  const readIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const event of events) {
+      if (event.type === 'click') ids.add(event.articleId);
+    }
+    return ids;
+  }, [events]);
+
+  const bookmarkedIds = useMemo(
+    () => new Set(bookmarks.map((item) => item.articleId)),
+    [bookmarks]
+  );
+
+  const mutedRules = useMemo(
+    () => rules.filter((rule) => rule.status === 'muted'),
+    [rules]
+  );
+
+  const isOnboardingOpen =
+    isHydrated && (!settings.onboardingCompleted || showOnboardingOverride);
+
+  const handleOnboardingDismiss = useCallback(async () => {
+    if (settings.onboardingCompleted) {
+      closeOnboarding();
+      return;
+    }
+    await completeOnboarding([]);
+  }, [settings.onboardingCompleted, closeOnboarding, completeOnboarding]);
+
+  const handleKeywordClick = useCallback(
+    (keyword: string) => {
+      const normalized = normalizeKeyword(keyword);
+      if (activeKeywordFilter && normalizeKeyword(activeKeywordFilter) === normalized) {
+        setActiveKeywordFilter(null);
+      } else {
+        setActiveKeywordFilter(keyword);
+      }
+    },
+    [activeKeywordFilter, setActiveKeywordFilter]
+  );
+
+  const sharedPanelProps = {
+    keywordScores,
+    mutedRules,
+    settings,
+    selectedLanguage,
+    activeKeywordFilter,
+    eventsCount: events.length,
+    exclusionRulesCount: exclusionRules.length,
+    dismissedCount: dismissedArticleIds.length,
+    onAddManualKeyword: addManualKeyword,
+    onSelectKeywordFilter: setActiveKeywordFilter,
+    onTogglePinKeyword: togglePinKeyword,
+    onMuteKeyword: muteKeyword,
+    onUnmuteKeyword: unmuteKeyword,
+    onChangeHalfLifeDays: setHalfLifeDays,
+    onReopenOnboarding: () => {
+      setIsMobileDrawerOpen(false);
+      reopenOnboarding();
+    },
+    onResetHistory: resetHistory,
+  };
+
+  return (
+    <div className="min-h-dvh bg-stone-50 text-stone-900 dark:bg-zinc-950 dark:text-zinc-100">
+      <HeaderBar
+        selectedCategory={selectedCategory}
+        selectedLanguage={selectedLanguage}
+        bookmarkCount={bookmarks.length}
+        interestCount={keywordScores.length}
+        activeDynamicQueries={activeDynamicQueries}
+        isRefreshing={isLoadingDefault || activeDynamicQueries.length > 0}
+        onSelectCategory={setSelectedCategory}
+        onSelectLanguage={setSelectedLanguage}
+        onRefresh={() => void refreshAllFeeds()}
+        onOpenMobileInterests={() => setIsMobileDrawerOpen(true)}
+      />
+
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <FeedList
+            articles={visibleArticles}
+            sourceStatuses={sourceStatuses}
+            isLoadingDefault={isLoadingDefault}
+            defaultError={defaultError}
+            selectedCategory={selectedCategory}
+            activeKeywordFilter={activeKeywordFilter}
+            isHydrated={isHydrated}
+            likedIds={likedIds}
+            bookmarkedIds={bookmarkedIds}
+            readIds={readIds}
+            onClearKeywordFilter={() => setActiveKeywordFilter(null)}
+            onRetry={() => void refreshAllFeeds()}
+            onReopenOnboarding={reopenOnboarding}
+            onArticleClick={(article) => void recordArticleClick(article)}
+            onToggleLike={(article) => void toggleLike(article)}
+            onToggleBookmark={(article) => void toggleBookmark(article)}
+            onDismissArticle={(article, quickExclusion) =>
+              void dismissArticle(article, quickExclusion)
+            }
+            onKeywordClick={handleKeywordClick}
+          />
+
+          <aside
+            aria-label="관심사 및 설정"
+            className="hidden lg:block"
+          >
+            <div className="sticky top-32">
+              <InterestPanel {...sharedPanelProps} />
+            </div>
+          </aside>
+        </div>
+      </main>
+
+      <MobileInterestDrawer
+        isOpen={isMobileDrawerOpen}
+        onClose={() => setIsMobileDrawerOpen(false)}
+        {...sharedPanelProps}
+      />
+
+      <OnboardingModal
+        isOpen={isOnboardingOpen}
+        onComplete={(keywords) => completeOnboarding(keywords)}
+        onDismiss={handleOnboardingDismiss}
+      />
+    </div>
+  );
+}
