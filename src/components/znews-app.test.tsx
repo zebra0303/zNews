@@ -485,4 +485,47 @@ describe('ZNewsApp', () => {
       expect(within(card).getByText('조회됨')).toBeInTheDocument();
     });
   });
+
+  it('opens and closes MobileInterestDrawer via header 관심사 button without open:flex dialog collapse', async () => {
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      readArticleIds: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const openBtn = screen.getByRole('button', { name: /관심사/i });
+    fireEvent.click(openBtn);
+
+    const drawerHeading = await screen.findByText('관심사 및 필터 설정');
+    const dialog = drawerHeading.closest('dialog')!;
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog.className).toContain('fixed');
+    expect(dialog.className).not.toContain('open:flex');
+
+    const closeBtn = within(dialog).getByRole('button', { name: '닫기' });
+    fireEvent.click(closeBtn);
+
+    await waitFor(() => {
+      expect(dialog).not.toHaveAttribute('open');
+    });
+  });
 });
