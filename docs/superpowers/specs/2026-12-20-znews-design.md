@@ -405,3 +405,36 @@ All core algorithms, parsers, storage contracts, and state flows are tested with
    - `pnpm test` (all Vitest suites green)
    - `pnpm typecheck` (`tsc --noEmit`)
    - `pnpm build` (`next build` succeeds cleanly)
+
+
+---
+
+## 10. Spec Amendments (Onboarding, Admin Top-30 Management, Negative Exclusion Algorithm & Latest Packages)
+
+### 10.1 Latest Stable Packages
+- All npm dependencies (`next`, `react`, `react-dom`, `tailwindcss`, `@tailwindcss/postcss`, `zustand`, `fast-xml-parser`, `lucide-react`, `typescript`, `vitest`, `fake-indexeddb`, `@testing-library/react`, `@testing-library/jest-dom`, `jsdom`, `@types/*`) MUST be installed at their latest stable versions (including Next.js 16+).
+
+### 10.2 Initial 10-Keyword Onboarding Flow
+- `UserSettings` includes `onboardingCompleted: boolean` (default `false`) and `maxDynamicKeywords: number` (default `10`, clamped `[1, 12]`).
+- On first visit (`isHydrated && !settings.onboardingCompleted`), an onboarding modal/panel invites the user to enter up to **10 optional interest keywords** (0 to 10; users may submit fewer than 10 or skip immediately).
+- Submitting keywords records a `manual_boost (3.0)` event for each valid keyword, sets `onboardingCompleted: true`, and triggers batched `GET /api/feeds/search` calls (concurrency limit: 4 simultaneous requests) so the feed immediately populates with keyword-focused news.
+- Users can reopen onboarding from `/admin` or the Interest Panel at any time.
+
+### 10.3 Admin Screen (`/admin`) — Top 30 Keyword & Filter Management
+- Dedicated Next.js route `/admin` accessible from the main header (`관리자`).
+- **Top 30 Keyword Table**: Lists up to 30 ranked keywords with decayed score, raw event count, last interaction timestamp, and pin status.
+  - **Edit (수정)**: Inline editing to rename a keyword (migrating all stored `InteractionEvent.keywords`, `KeywordRule`, and `ExclusionRule.targetKeyword` references atomically via `NewsRepository.renameKeyword`), boost/adjust weight (`+1.0` / `-1.0` or custom boost), and toggle pin.
+  - **Delete (삭제)**: Permanently removes the keyword from all stored `InteractionEvent` records and `KeywordRule` entries via `NewsRepository.deleteKeyword` (deleting events whose keyword array becomes empty).
+- **Exclusion Filter Manager**: Create and remove both conditional rules (`targetKeyword` + `excludePhrase`, e.g., keyword `애플` + phrase `주가`) and global phrase rules (`excludePhrase` only, e.g., `광고`, `협찬`), manage muted keywords, clear dismissed articles, and adjust half-life ($H$).
+
+### 10.4 Unwanted Article Exclusion & Negative Feedback Algorithm (`src/domain/scoring/article-filter.ts`)
+- **Data Models**:
+  - `ExclusionRule`: `{ id: string; targetKeyword?: string; targetDisplayLabel?: string; excludePhrase: string; createdAt: number }`
+  - `InteractionType` adds `'dislike'` with weight `-1.5` (subject to the same exponential half-life decay formula).
+  - `dismissedArticleIds: string[]` stored in `NewsRepository`.
+- **Exclusion Evaluation Order** (`evaluateArticleExclusion`):
+  1. **Dismissed Article**: If `dismissedArticleIds` contains `article.id` → exclude (`reason: 'dismissed'`).
+  2. **Global Phrase Rule** (`!rule.targetKeyword`): If normalized `title + " " + summary` includes normalized `rule.excludePhrase` → exclude (`reason: 'global_phrase'`).
+  3. **Conditional Keyword+Phrase Rule** (`rule.targetKeyword` present): If article relates to `rule.targetKeyword` (matches `originKeyword`, any extracted `keywords`, or appears in normalized `title + " " + summary`) AND normalized `title + " " + summary` includes normalized `rule.excludePhrase` → exclude (`reason: 'keyword_phrase'`).
+  4. **Negative-Interest Suppression**: `calculateKeywordAffinities` preserves decayed negative keyword totals alongside positive scores. If an article's net affinity across matched keywords is strictly below `-0.75` (and it has no pinned keyword match) → exclude (`reason: 'negative_interest'`).
+- **Feed Quick Actions**: Every `ArticleCard` provides a **"관심 없음"** action (hides article + records `dislike: -1.5` event + offers one-click "이 키워드에서 특정 문구 제외" shortcut).
