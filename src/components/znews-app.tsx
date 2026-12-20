@@ -28,6 +28,7 @@ export function ZNewsApp() {
   const activeDynamicQueries = useNewsStore((s) => s.activeDynamicQueries);
   const selectedCategory = useNewsStore((s) => s.selectedCategory);
   const selectedLanguage = useNewsStore((s) => s.selectedLanguage);
+  const selectedSortOrder = useNewsStore((s) => s.selectedSortOrder);
   const activeKeywordFilter = useNewsStore((s) => s.activeKeywordFilter);
   const showOnboardingOverride = useNewsStore((s) => s.showOnboardingOverride);
 
@@ -49,6 +50,7 @@ export function ZNewsApp() {
   const resetHistory = useNewsStore((s) => s.resetHistory);
   const setSelectedCategory = useNewsStore((s) => s.setSelectedCategory);
   const setSelectedLanguage = useNewsStore((s) => s.setSelectedLanguage);
+  const setSelectedSortOrder = useNewsStore((s) => s.setSelectedSortOrder);
   const setActiveKeywordFilter = useNewsStore((s) => s.setActiveKeywordFilter);
 
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -76,6 +78,7 @@ export function ZNewsApp() {
     [
       selectedCategory,
       selectedLanguage,
+      selectedSortOrder,
       activeKeywordFilter,
       bookmarks,
       defaultArticles,
@@ -160,12 +163,14 @@ export function ZNewsApp() {
       <HeaderBar
         selectedCategory={selectedCategory}
         selectedLanguage={selectedLanguage}
+        selectedSortOrder={selectedSortOrder}
         bookmarkCount={bookmarks.length}
         interestCount={keywordScores.length}
         activeDynamicQueries={activeDynamicQueries}
         isRefreshing={isLoadingDefault || activeDynamicQueries.length > 0}
         onSelectCategory={setSelectedCategory}
         onSelectLanguage={setSelectedLanguage}
+        onSelectSortOrder={setSelectedSortOrder}
         onRefresh={() => void refreshAllFeeds()}
         onOpenMobileInterests={() => setIsMobileDrawerOpen(true)}
       />

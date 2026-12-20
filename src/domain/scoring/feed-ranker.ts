@@ -6,11 +6,11 @@ import { type ArticleExclusionContext, filterExcludedArticles } from './article-
 const MAX_MERGED_KEYWORDS = 8;
 const MIN_DEDUP_TITLE_LENGTH = 8;
 const MS_PER_HOUR = 3_600_000;
-const FRESHNESS_HALF_LIFE_HOURS = 36;
-const INVALID_DATE_FRESHNESS = 0.3;
-const INTEREST_WEIGHT = 3.0;
-const FRESHNESS_WEIGHT = 1.0;
-const DYNAMIC_ORIGIN_BONUS = 0.5;
+const FRESHNESS_HALF_LIFE_HOURS = 12;
+const INVALID_DATE_FRESHNESS = 0.2;
+const INTEREST_WEIGHT = 2.0;
+const FRESHNESS_WEIGHT = 3.5;
+const DYNAMIC_ORIGIN_BONUS = 0.4;
 const TOP_MATCHED_KEYWORDS_LIMIT = 3;
 const TOP_SLOTS_CAP = 10;
 const MAX_PER_ORIGIN_IN_TOP_SLOTS = 4;
@@ -283,10 +283,15 @@ export function rankAndBlendArticles(
     const interestScore = Math.max(0, rawInterest + negativePenalty);
     const freshnessScore = computeFreshnessScore(article.publishedAt, nowMs);
     const normOrigin = article.originKeyword ? normalizeKeyword(article.originKeyword) : '';
-    const dynamicBonus = normOrigin && activeOriginSet.has(normOrigin) ? DYNAMIC_ORIGIN_BONUS : 0;
+    const dynamicBonus =
+      normOrigin && activeOriginSet.has(normOrigin) ? DYNAMIC_ORIGIN_BONUS * freshnessScore : 0;
 
-    const finalScore =
-      interestScore * INTEREST_WEIGHT + freshnessScore * FRESHNESS_WEIGHT + dynamicBonus;
+    // Recency-first personalized score:
+    // - Freshness decays with a 12h half-life and strongly boosts recent articles.
+    // - Interest score is log-compressed and time-modulated so stale high-interest articles
+    //   cannot stay pinned above brand-new news.
+    const interestTerm = Math.log1p(interestScore) * INTEREST_WEIGHT * (0.2 + 0.8 * freshnessScore);
+    const finalScore = interestTerm + freshnessScore * FRESHNESS_WEIGHT + dynamicBonus;
 
     return {
       ...article,

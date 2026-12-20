@@ -156,8 +156,43 @@ describe('rankAndBlendArticles', () => {
     expect(ranked.map((a) => a.id)).toEqual(['rich', 'single', 'none']);
     expect(ranked[0].interestScore).toBeCloseTo(4.5, 6);
     expect(ranked[0].freshnessScore).toBeCloseTo(1.0, 6);
-    expect(ranked[0].finalScore).toBeCloseTo(4.5 * 3.0 + 1.0 + 0.5, 6);
+    expect(ranked[0].finalScore).toBeCloseTo(Math.log1p(4.5) * 2.0 * 1.0 + 1.0 * 3.5 + 0.4, 6);
     expect(ranked[0].matchedKeywords).toEqual(['ai', 'rust', 'wasm', 'linux']);
+  });
+
+  it('places fresh news above stale articles even when stale articles match high-interest keywords', () => {
+    const scores: KeywordScore[] = [makeScore({ keyword: 'ai', score: 15.0 })];
+
+    const staleHighInterest = makeArticle({
+      id: 'stale-ai',
+      url: 'https://example.com/stale-ai',
+      title: 'Five Day Old High Interest AI Story',
+      publishedAt: isoHoursAgo(120),
+      keywords: ['ai'],
+    });
+    const freshGeneral = makeArticle({
+      id: 'fresh-general',
+      url: 'https://example.com/fresh-general',
+      title: 'Brand New Tech Release Ten Minutes Ago',
+      publishedAt: isoHoursAgo(0.2),
+      keywords: ['hardware'],
+    });
+    const freshPersonalized = makeArticle({
+      id: 'fresh-ai',
+      url: 'https://example.com/fresh-ai',
+      title: 'Brand New AI Release Thirty Minutes Ago',
+      publishedAt: isoHoursAgo(0.5),
+      keywords: ['ai'],
+    });
+
+    const ranked = rankAndBlendArticles(
+      [staleHighInterest, freshGeneral, freshPersonalized],
+      scores,
+      new Set(),
+      NOW
+    );
+
+    expect(ranked.map((a) => a.id)).toEqual(['fresh-ai', 'fresh-general', 'stale-ai']);
   });
 
   it('preserves mixed-case displayLabel in matchedKeywords instead of normalized keyword', () => {
@@ -178,7 +213,7 @@ describe('rankAndBlendArticles', () => {
     expect(ranked[0].matchedKeywords).toEqual(['GPT-5']);
   });
 
-  it('uses fallback freshnessScore of 0.3 for invalid publishedAt', () => {
+  it('uses fallback freshnessScore of 0.2 for invalid publishedAt', () => {
     const article = makeArticle({
       id: 'bad-date',
       publishedAt: 'not-a-valid-date',
@@ -192,8 +227,11 @@ describe('rankAndBlendArticles', () => {
       NOW
     );
 
-    expect(ranked[0].freshnessScore).toBeCloseTo(0.3, 6);
-    expect(ranked[0].finalScore).toBeCloseTo(1.0 * 3.0 + 0.3, 6);
+    expect(ranked[0].freshnessScore).toBeCloseTo(0.2, 6);
+    expect(ranked[0].finalScore).toBeCloseTo(
+      Math.log1p(1.0) * 2.0 * (0.2 + 0.8 * 0.2) + 0.2 * 3.5,
+      6
+    );
   });
 
   it('enforces Top-10 diversity cap of at most 4 articles per normalized originKeyword and preserves overflow order', () => {

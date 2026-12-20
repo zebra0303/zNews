@@ -15,6 +15,7 @@ import type {
   ExclusionRule,
   FeedCategoryFilter,
   FeedLanguageFilter,
+  FeedSortOrder,
   InteractionEvent,
   KeywordRule,
   KeywordScore,
@@ -65,6 +66,7 @@ export interface NewsStoreState {
   activeDynamicQueries: string[];
   selectedCategory: FeedCategoryFilter;
   selectedLanguage: FeedLanguageFilter;
+  selectedSortOrder: FeedSortOrder;
   activeKeywordFilter: string | null;
   showOnboardingOverride: boolean;
 
@@ -94,6 +96,7 @@ export interface NewsStoreState {
   clearDismissedArticles: () => Promise<void>;
   setSelectedCategory: (category: FeedCategoryFilter) => void;
   setSelectedLanguage: (language: FeedLanguageFilter) => void;
+  setSelectedSortOrder: (sortOrder: FeedSortOrder) => void;
   setActiveKeywordFilter: (keyword: string | null) => void;
 
   getTopKeywords: (limit?: number) => KeywordScore[];
@@ -395,6 +398,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
       activeDynamicQueries: [],
       selectedCategory: 'all',
       selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
       activeKeywordFilter: null,
       showOnboardingOverride: false,
 
@@ -1220,6 +1224,10 @@ export function createNewsStore(deps: StoreDeps = {}) {
         void get().syncDynamicFeeds(false);
       },
 
+      setSelectedSortOrder(sortOrder: FeedSortOrder) {
+        set({ selectedSortOrder: sortOrder });
+      },
+
       setActiveKeywordFilter(keyword: string | null) {
         const normalized = keyword ? normalizeKeyword(keyword) : '';
         set({ activeKeywordFilter: normalized || null });
@@ -1288,7 +1296,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
           }
         );
 
-        return ranked.filter((article) => {
+        const filtered = ranked.filter((article) => {
           if (!matchesLanguage(article, selectedLanguage)) {
             return false;
           }
@@ -1309,6 +1317,18 @@ export function createNewsStore(deps: StoreDeps = {}) {
           }
           return matchesKeywordFilter(article, activeKeywordFilter);
         });
+
+        if (get().selectedSortOrder === 'latest') {
+          return [...filtered].sort((a, b) => {
+            const timeA = Date.parse(a.publishedAt);
+            const timeB = Date.parse(b.publishedAt);
+            const safeA = Number.isFinite(timeA) ? timeA : 0;
+            const safeB = Number.isFinite(timeB) ? timeB : 0;
+            return safeB - safeA || b.finalScore - a.finalScore;
+          });
+        }
+
+        return filtered;
       },
 
       isArticleLiked(articleId: string) {

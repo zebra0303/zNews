@@ -112,3 +112,5 @@ export interface SearchFeedsResponse {
 export type FeedCategoryFilter = 'all' | 'personalized' | 'tech' | 'science-math' | 'bookmarks';
 
 export type FeedLanguageFilter = 'all' | 'ko' | 'en';
+
+export type FeedSortOrder = 'recommended' | 'latest';

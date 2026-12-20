@@ -2,17 +2,19 @@
 
 import { Loader2, RefreshCw, Settings2, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
-import type { FeedCategoryFilter, FeedLanguageFilter } from '@/domain/types';
+import type { FeedCategoryFilter, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
 
 export interface HeaderBarProps {
   selectedCategory: FeedCategoryFilter;
   selectedLanguage: FeedLanguageFilter;
+  selectedSortOrder: FeedSortOrder;
   bookmarkCount: number;
   interestCount: number;
   activeDynamicQueries: string[];
   isRefreshing: boolean;
   onSelectCategory: (category: FeedCategoryFilter) => void;
   onSelectLanguage: (language: FeedLanguageFilter) => void;
+  onSelectSortOrder: (sortOrder: FeedSortOrder) => void;
   onRefresh: () => void;
   onOpenMobileInterests: () => void;
 }
@@ -31,6 +33,11 @@ const LANGUAGE_OPTIONS: Array<{ value: FeedLanguageFilter; label: string }> = [
   { value: 'en', label: 'English' },
 ];
 
+const SORT_OPTIONS: Array<{ value: FeedSortOrder; label: string }> = [
+  { value: 'recommended', label: '추천순' },
+  { value: 'latest', label: '최신순' },
+];
+
 function formatDynamicStatusText(queries: string[]): string {
   const preview = queries.slice(0, 2).join(', ');
   const extra = queries.length > 2 ? ` 외 ${queries.length - 2}개` : '';
@@ -40,12 +47,14 @@ function formatDynamicStatusText(queries: string[]): string {
 export function HeaderBar({
   selectedCategory,
   selectedLanguage,
+  selectedSortOrder,
   bookmarkCount,
   interestCount,
   activeDynamicQueries,
   isRefreshing,
   onSelectCategory,
   onSelectLanguage,
+  onSelectSortOrder,
   onRefresh,
   onOpenMobileInterests,
 }: HeaderBarProps) {
@@ -160,29 +169,56 @@ export function HeaderBar({
             })}
           </nav>
 
-          <div
-            role="group"
-            aria-label="언어 필터"
-            className="inline-flex shrink-0 items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
-          >
-            {LANGUAGE_OPTIONS.map((option) => {
-              const active = selectedLanguage === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onSelectLanguage(option.value)}
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-all sm:px-2.5 ${
-                    active
-                      ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-white'
-                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="정렬 기준"
+              className="inline-flex shrink-0 items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              {SORT_OPTIONS.map((option) => {
+                const active = selectedSortOrder === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelectSortOrder(option.value)}
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-all ${
+                      active
+                        ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-white'
+                        : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              role="group"
+              aria-label="언어 필터"
+              className="inline-flex shrink-0 items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              {LANGUAGE_OPTIONS.map((option) => {
+                const active = selectedLanguage === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelectLanguage(option.value)}
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-all sm:px-2.5 ${
+                      active
+                        ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-white'
+                        : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
