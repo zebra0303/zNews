@@ -582,4 +582,253 @@ describe('useNewsStore', () => {
     expect(store.getState().dynamicArticlesByKey).toEqual({});
     expect(await repo.getEvents()).toEqual([]);
   });
+
+  it('bookmarks category bypasses dismissedArticleIds, exclusionRules, and negativeAffinities', async () => {
+    const repo = new MemoryRepository();
+    const article = makeArticle({
+      id: 'bm-1',
+      title: '코인 주가 전망 분석',
+      keywords: ['코인', '주가'],
+    });
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([article]));
+      }
+      return jsonResponse(makeSearchResponse(url.searchParams.get('q') ?? '', 'ko', []));
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    await store.getState().hydrate();
+    await store.getState().toggleBookmark(article);
+    await store.getState().dismissArticle(article, { excludePhrase: '주가' });
+    // Push net affinity strictly negative even with bookmark weight (+2.5 - 1.5 - 1.5 - 1.5 = -2.0)
+    await store.getState().dismissArticle(article);
+    await store.getState().dismissArticle(article);
+    expect(store.getState().negativeAffinities['코인']).toBe(-2);
+
+    // Hidden from normal feed
+    store.getState().setSelectedCategory('all');
+    expect(store.getState().getVisibleArticles().map((a) => a.id)).not.toContain('bm-1');
+
+    // Still visible inside bookmarks view
+    store.getState().setSelectedCategory('bookmarks');
+    expect(store.getState().getVisibleArticles().map((a) => a.id)).toEqual(['bm-1']);
+  });
+
+  it('invalidates stale in-flight dynamic fetches on deleteKeyword and accepts re-added keyword fetch', async () => {
+    const repo = new MemoryRepository();
+    const firstFetch = createDeferred<Response>();
+    const secondFetch = createDeferred<Response>();
+    let searchAttempt = 0;
+
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([]));
+      }
+      searchAttempt += 1;
+      if (searchAttempt === 1) {
+        return firstFetch.promise;
+      }
+      return secondFetch.promise;
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    await store.getState().hydrate();
+
+    const addFirstPromise = store.getState().addManualKeyword('아이폰18');
+    await vi.waitFor(() => {
+      expect(searchAttempt).toBe(1);
+      expect(store.getState().activeDynamicQueries).toEqual(['아이폰18']);
+    });
+
+    // Delete keyword while first fetch is still in-flight -> label clears immediately
+    await store.getState().deleteKeyword('아이폰18');
+    expect(store.getState().activeDynamicQueries).toEqual([]);
+
+    // Re-add same keyword while first fetch is STILL pending -> triggers a second fetch
+    const addSecondPromise = store.getState().addManualKeyword('아이폰18');
+    await vi.waitFor(() => {
+      expect(searchAttempt).toBe(2);
+      expect(store.getState().activeDynamicQueries).toEqual(['아이폰18']);
+    });
+
+    // Resolve stale first fetch -> result discarded, second fetch still marked active
+    firstFetch.resolve(
+      jsonResponse(
+        makeSearchResponse('아이폰18', 'ko', [
+          makeArticle({ id: 'stale-article', title: 'Stale', keywords: ['아이폰18'] }),
+        ])
+      )
+    );
+    await addFirstPromise;
+
+    expect(store.getState().dynamicArticlesByKey['ko:아이폰18']).toBeUndefined();
+    expect(store.getState().activeDynamicQueries).toEqual(['아이폰18']);
+
+    // Resolve second fetch -> fresh result populates cache and clears activeDynamicQueries
+    secondFetch.resolve(
+      jsonResponse(
+        makeSearchResponse('아이폰18', 'ko', [
+          makeArticle({ id: 'fresh-article', title: 'Fresh', keywords: ['아이폰18'] }),
+        ])
+      )
+    );
+    await addSecondPromise;
+
+    expect(store.getState().dynamicArticlesByKey['ko:아이폰18']?.articles.map((a) => a.id)).toEqual([
+      'fresh-article',
+    ]);
+    expect(store.getState().activeDynamicQueries).toEqual([]);
+  });
+
+  it('guards loadDefaultFeeds against out-of-order responses and preserves cached dynamic buckets on partial failure', async () => {
+    const repo = new MemoryRepository();
+    const slowDefault = createDeferred<Response>();
+    const fastDefault = createDeferred<Response>();
+    let defaultCall = 0;
+    let shouldFailSearch = false;
+
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        defaultCall += 1;
+        return defaultCall === 1 ? slowDefault.promise : fastDefault.promise;
+      }
+      if (shouldFailSearch) {
+        return jsonResponse({ error: 'Upstream failure' }, 502);
+      }
+      const q = url.searchParams.get('q') ?? '';
+      const lang = (url.searchParams.get('lang') ?? 'en') as 'ko' | 'en';
+      return jsonResponse(
+        makeSearchResponse(q, lang, [
+          makeArticle({ id: 'cached-rust', title: 'Rust news', language: 'en', keywords: ['Rust'] }),
+        ])
+      );
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+
+    const req1 = store.getState().loadDefaultFeeds(false);
+    const req2 = store.getState().loadDefaultFeeds(true);
+
+    // Newer response arrives first
+    fastDefault.resolve(
+      jsonResponse(makeDefaultResponse([makeArticle({ id: 'new-def', title: 'Fresh default' })]))
+    );
+    await req2;
+    expect(store.getState().defaultArticles.map((a) => a.id)).toEqual(['new-def']);
+    expect(store.getState().isLoadingDefault).toBe(false);
+
+    // Older response fails later -> must NOT overwrite fresh articles or set error
+    slowDefault.resolve(jsonResponse({ error: 'Old timeout' }, 504));
+    await req1;
+    expect(store.getState().defaultArticles.map((a) => a.id)).toEqual(['new-def']);
+    expect(store.getState().defaultError).toBeNull();
+
+    // Seed cached dynamic bucket, then force failing bypass refresh -> cache preserved
+    await store.getState().addManualKeyword('Rust');
+    expect(store.getState().dynamicArticlesByKey['en:rust']?.articles.map((a) => a.id)).toEqual([
+      'cached-rust',
+    ]);
+
+    shouldFailSearch = true;
+    await store.getState().syncDynamicFeeds(true);
+    expect(store.getState().dynamicArticlesByKey['en:rust']?.articles.map((a) => a.id)).toEqual([
+      'cached-rust',
+    ]);
+    expect(store.getState().activeDynamicQueries).toEqual([]);
+  });
+
+  it('serializes rapid concurrent click, like, and bookmark mutations without TOCTOU races', async () => {
+    const repo = new MemoryRepository();
+    const article = makeArticle({
+      id: 'race-1',
+      title: 'Concurrency test article',
+      language: 'en',
+      keywords: ['Concurrency'],
+    });
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([article]));
+      }
+      return jsonResponse(makeSearchResponse(url.searchParams.get('q') ?? '', 'en', []));
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    await store.getState().hydrate();
+
+    // Rapid double-click records exactly 1 click event
+    await Promise.all([
+      store.getState().recordArticleClick(article),
+      store.getState().recordArticleClick(article),
+    ]);
+    const clickEvents = (await repo.getEvents()).filter((e) => e.type === 'click');
+    expect(clickEvents).toHaveLength(1);
+
+    // Rapid double-toggle on like ends unliked
+    await Promise.all([
+      store.getState().toggleLike(article),
+      store.getState().toggleLike(article),
+    ]);
+    expect(store.getState().isArticleLiked('race-1')).toBe(false);
+    expect((await repo.getEvents()).filter((e) => e.type === 'like')).toHaveLength(0);
+
+    // Rapid double-toggle on bookmark ends unbookmarked
+    await Promise.all([
+      store.getState().toggleBookmark(article),
+      store.getState().toggleBookmark(article),
+    ]);
+    expect(store.getState().isArticleBookmarked('race-1')).toBe(false);
+    expect(await repo.getBookmarks()).toHaveLength(0);
+    expect((await repo.getEvents()).filter((e) => e.type === 'bookmark')).toHaveLength(0);
+  });
+
+  it('falls back to extractKeywords on empty article.keywords and keeps pinned rules on unmuteKeyword', async () => {
+    const repo = new MemoryRepository();
+    const keywordless = makeArticle({
+      id: 'empty-kw',
+      title: 'GPT-5 benchmark beats previous models',
+      language: 'en',
+      keywords: [],
+    });
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([keywordless]));
+      }
+      return jsonResponse(makeSearchResponse(url.searchParams.get('q') ?? '', 'en', []));
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    await store.getState().hydrate();
+
+    await store.getState().recordArticleClick(keywordless);
+    const clickEvent = store.getState().events.find((e) => e.articleId === 'empty-kw');
+    expect(clickEvent?.keywords.length).toBeGreaterThan(0);
+    expect(clickEvent?.keywords.some((kw) => kw.toLowerCase() === 'gpt-5')).toBe(true);
+
+    // unmuteKeyword must NOT delete a pinned rule
+    await store.getState().togglePinKeyword('Riemann', 'Riemann');
+    expect(store.getState().rules.find((r) => r.keyword === 'riemann')?.status).toBe('pinned');
+
+    await store.getState().unmuteKeyword('riemann');
+    expect(store.getState().rules.find((r) => r.keyword === 'riemann')?.status).toBe('pinned');
+  });
+
+  it('deduplicates concurrent hydrate calls (StrictMode mount safety)', async () => {
+    const repo = new MemoryRepository();
+    const getEventsSpy = vi.spyOn(repo, 'getEvents');
+    const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(makeDefaultResponse([])));
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+
+    await Promise.all([store.getState().hydrate(), store.getState().hydrate()]);
+    await store.getState().hydrate();
+
+    expect(getEventsSpy).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 });
