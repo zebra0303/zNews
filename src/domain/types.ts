@@ -1,6 +1,6 @@
 export type ArticleLanguage = 'ko' | 'en';
 
-export type ArticleCategory = 'tech' | 'science' | 'math' | 'personalized';
+export type ArticleCategory = 'tech' | 'science' | 'math' | 'general' | 'personalized';
 
 export type ArticleSource = 'hn' | 'arxiv' | 'quanta' | 'google-news-ko' | 'google-news-en';
 
@@ -98,6 +98,8 @@ export interface DefaultFeedsResponse {
     arxiv: SourceStatus;
     quanta: SourceStatus;
     googleNewsKo: SourceStatus;
+    googleNewsKoTop?: SourceStatus;
+    googleNewsEnTop?: SourceStatus;
   };
   fetchedAt: string;
 }
@@ -109,7 +111,8 @@ export interface SearchFeedsResponse {
   fetchedAt: string;
 }
 
-export type FeedCategoryFilter = 'all' | 'personalized' | 'tech' | 'science-math' | 'bookmarks';
+export type FeedCategoryFilter =
+  'all' | 'personalized' | 'general' | 'tech' | 'science-math' | 'bookmarks';
 
 export type FeedLanguageFilter = 'all' | 'ko' | 'en';
 

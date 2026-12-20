@@ -22,6 +22,7 @@ export interface HeaderBarProps {
 const CATEGORY_OPTIONS: Array<{ value: FeedCategoryFilter; label: string }> = [
   { value: 'all', label: '전체' },
   { value: 'personalized', label: '맞춤 추천' },
+  { value: 'general', label: '종합' },
   { value: 'tech', label: '테크' },
   { value: 'science-math', label: '과학·수학' },
   { value: 'bookmarks', label: '북마크' },
@@ -77,7 +78,7 @@ export function HeaderBar({
                   zNews
                 </span>
                 <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline dark:text-zinc-500">
-                  Tech · Science · Math
+                  Personal AI News
                 </span>
               </div>
             </Link>

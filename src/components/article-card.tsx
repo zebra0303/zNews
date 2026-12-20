@@ -30,6 +30,10 @@ export interface ArticleCardProps {
 }
 
 const CATEGORY_META: Record<ArticleCategory, { label: string; className: string }> = {
+  general: {
+    label: '종합',
+    className: 'bg-zinc-500/10 text-zinc-700 dark:bg-zinc-400/15 dark:text-zinc-300',
+  },
   tech: {
     label: '테크',
     className: 'bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300',

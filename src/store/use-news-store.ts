@@ -1306,6 +1306,10 @@ export function createNewsStore(deps: StoreDeps = {}) {
             if (article.interestScore <= 0 && !hasActiveOrigin) {
               return false;
             }
+          } else if (selectedCategory === 'general') {
+            if (article.category !== 'general') {
+              return false;
+            }
           } else if (selectedCategory === 'tech') {
             if (article.category !== 'tech') {
               return false;

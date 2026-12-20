@@ -2,7 +2,11 @@ import { NextResponse } from 'next/server';
 import type { Article, DefaultFeedsResponse, SourceStatus } from '@/domain/types';
 import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
 import { fetchArxivArticles } from '@/server/sources/arxiv';
-import { fetchDefaultKoreanTechArticles } from '@/server/sources/google-news';
+import {
+  fetchDefaultEnglishTopHeadlines,
+  fetchDefaultKoreanTechArticles,
+  fetchDefaultKoreanTopHeadlines,
+} from '@/server/sources/google-news';
 import { fetchHackerNewsArticles } from '@/server/sources/hacker-news';
 import { fetchQuantaArticles } from '@/server/sources/quanta';
 import { getServerRepository } from '@/server/sqlite-repository';
@@ -30,26 +34,44 @@ function toSourceResult(settled: PromiseSettledResult<Article[]>): {
 }
 
 /**
- * GET /api/feeds/default — Aggregates Hacker News, arXiv, Quanta Magazine, and Korean tech headlines.
+ * GET /api/feeds/default — Aggregates all-category KR/EN top headlines alongside Hacker News, arXiv, Quanta Magazine, and Korean tech headlines.
  */
 export async function GET(request: Request): Promise<NextResponse<DefaultFeedsResponse>> {
   const { searchParams } = new URL(request.url);
   const bypassCache = searchParams.get('refresh') === '1';
 
-  const [hnSettled, arxivSettled, quantaSettled, googleKoSettled] = await Promise.allSettled([
+  const [
+    googleKoTopSettled,
+    googleEnTopSettled,
+    googleKoSettled,
+    hnSettled,
+    arxivSettled,
+    quantaSettled,
+  ] = await Promise.allSettled([
+    fetchDefaultKoreanTopHeadlines(bypassCache),
+    fetchDefaultEnglishTopHeadlines(bypassCache),
+    fetchDefaultKoreanTechArticles(bypassCache),
     fetchHackerNewsArticles(bypassCache),
     fetchArxivArticles(bypassCache),
     fetchQuantaArticles(bypassCache),
-    fetchDefaultKoreanTechArticles(bypassCache),
   ]);
 
+  const googleNewsKoTop = toSourceResult(googleKoTopSettled);
+  const googleNewsEnTop = toSourceResult(googleEnTopSettled);
+  const googleNewsKo = toSourceResult(googleKoSettled);
   const hn = toSourceResult(hnSettled);
   const arxiv = toSourceResult(arxivSettled);
   const quanta = toSourceResult(quantaSettled);
-  const googleNewsKo = toSourceResult(googleKoSettled);
 
   const mergedArticles = applyCachedKeywordsToArticles(
-    [...hn.articles, ...arxiv.articles, ...quanta.articles, ...googleNewsKo.articles],
+    [
+      ...googleNewsKoTop.articles,
+      ...googleNewsEnTop.articles,
+      ...googleNewsKo.articles,
+      ...hn.articles,
+      ...arxiv.articles,
+      ...quanta.articles,
+    ],
     getServerRepository()
   );
 
@@ -60,6 +82,8 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
       arxiv: arxiv.status,
       quanta: quanta.status,
       googleNewsKo: googleNewsKo.status,
+      googleNewsKoTop: googleNewsKoTop.status,
+      googleNewsEnTop: googleNewsEnTop.status,
     },
     fetchedAt: new Date().toISOString(),
   };

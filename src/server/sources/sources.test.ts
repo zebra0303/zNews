@@ -540,6 +540,8 @@ describe('Route Handlers', () => {
     expect(body.sourceStatuses.arxiv.count).toBe(0);
     expect(body.sourceStatuses.quanta).toEqual({ ok: true, count: 1 });
     expect(body.sourceStatuses.googleNewsKo).toEqual({ ok: true, count: 1 });
-    expect(body.articles).toHaveLength(3);
+    expect(body.sourceStatuses.googleNewsKoTop).toEqual({ ok: true, count: 1 });
+    expect(body.sourceStatuses.googleNewsEnTop).toEqual({ ok: true, count: 1 });
+    expect(body.articles).toHaveLength(5);
   });
 });

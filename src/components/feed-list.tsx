@@ -33,7 +33,9 @@ const SOURCE_LABELS: Record<keyof DefaultFeedsResponse['sourceStatuses'], string
   hn: 'Hacker News',
   arxiv: 'arXiv',
   quanta: 'Quanta',
-  googleNewsKo: 'Google News KR',
+  googleNewsKo: 'Google News KR 테크',
+  googleNewsKoTop: 'Google News KR 종합',
+  googleNewsEnTop: 'Google News Global 종합',
 };
 
 function FeedSkeleton() {
@@ -93,10 +95,10 @@ export function FeedList({
   const failedSources = sourceStatuses
     ? (
         Object.entries(sourceStatuses) as Array<
-          [keyof DefaultFeedsResponse['sourceStatuses'], { ok: boolean }]
+          [keyof DefaultFeedsResponse['sourceStatuses'], { ok: boolean } | undefined]
         >
       )
-        .filter(([, status]) => !status.ok)
+        .filter(([, status]) => status !== undefined && !status.ok)
         .map(([key]) => SOURCE_LABELS[key])
     : [];
 

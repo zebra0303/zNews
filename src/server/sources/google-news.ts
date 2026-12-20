@@ -17,6 +17,8 @@ import {
   xmlParser,
 } from '@/server/xml-parser';
 
+const GOOGLE_NEWS_KO_TOP_URL = 'https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko';
+const GOOGLE_NEWS_EN_TOP_URL = 'https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en';
 const GOOGLE_NEWS_KO_TECH_URL =
   'https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=ko&gl=KR&ceid=KR:ko';
 const GOOGLE_NEWS_KO_FALLBACK_QUERY = '인공지능 OR 반도체 OR 과학 OR 수학';
@@ -75,12 +77,18 @@ function isDuplicateTitleDescription(
 function buildFallbackSummary(
   sourceLabel: string,
   lang: ArticleLanguage,
+  category: ArticleCategory,
   originKeyword?: string
 ): string {
   if (originKeyword) {
     return lang === 'ko'
       ? `${sourceLabel} · '${originKeyword}' 관련 최신 기사`
       : `${sourceLabel} · Latest coverage on "${originKeyword}"`;
+  }
+  if (category === 'general') {
+    return lang === 'ko'
+      ? `${sourceLabel} · 주요 종합 뉴스 헤드라인`
+      : `${sourceLabel} · Top global news headline`;
   }
   return lang === 'ko'
     ? `${sourceLabel} · 주요 기술·과학 헤드라인`
@@ -120,7 +128,7 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
     const rawDesc = stripHtmlAndDecode(rawDescriptionNode);
     const duplicated = isDuplicateTitleDescription(rawDesc, cleanTitle, publisher, sourceLabel);
     const summary = duplicated
-      ? buildFallbackSummary(sourceLabel, options.lang, originTrimmed)
+      ? buildFallbackSummary(sourceLabel, options.lang, options.category, originTrimmed)
       : truncateText(rawDesc, DESCRIPTION_MAX_LEN);
     const imageUrl = extractRssImageUrl(item, [rawContentEncoded, rawDescriptionNode]);
 
@@ -263,6 +271,68 @@ export async function fetchDefaultKoreanTechArticles(bypassCache = false): Promi
       sortByLatest: true,
     });
   }
+
+  googleNewsCache.set(cacheKey, articles, DEFAULT_KO_CACHE_TTL_MS);
+  return articles;
+}
+
+/**
+ * Fetches all-category top headlines from Google News Korea RSS (경제, 정치, 사회, 국제, 문화, 스포츠, IT 등 전체).
+ */
+export async function fetchDefaultKoreanTopHeadlines(bypassCache = false): Promise<Article[]> {
+  const cacheKey = 'gn:default:ko-top';
+  if (!bypassCache) {
+    const cached = googleNewsCache.get(cacheKey);
+    if (cached) return cached;
+  }
+
+  const res = await fetchWithTimeout(
+    GOOGLE_NEWS_KO_TOP_URL,
+    7000,
+    'application/rss+xml, application/xml, text/xml'
+  );
+  if (!res.ok) {
+    throw new Error(`Google News Korean top headlines failed with HTTP ${res.status}`);
+  }
+
+  const xml = await res.text();
+  const articles = parseGoogleNewsRssXml(xml, {
+    lang: 'ko',
+    category: 'general',
+    limit: 20,
+    sortByLatest: true,
+  });
+
+  googleNewsCache.set(cacheKey, articles, DEFAULT_KO_CACHE_TTL_MS);
+  return articles;
+}
+
+/**
+ * Fetches all-category top headlines from Google News US/Global RSS.
+ */
+export async function fetchDefaultEnglishTopHeadlines(bypassCache = false): Promise<Article[]> {
+  const cacheKey = 'gn:default:en-top';
+  if (!bypassCache) {
+    const cached = googleNewsCache.get(cacheKey);
+    if (cached) return cached;
+  }
+
+  const res = await fetchWithTimeout(
+    GOOGLE_NEWS_EN_TOP_URL,
+    7000,
+    'application/rss+xml, application/xml, text/xml'
+  );
+  if (!res.ok) {
+    throw new Error(`Google News English top headlines failed with HTTP ${res.status}`);
+  }
+
+  const xml = await res.text();
+  const articles = parseGoogleNewsRssXml(xml, {
+    lang: 'en',
+    category: 'general',
+    limit: 15,
+    sortByLatest: true,
+  });
 
   googleNewsCache.set(cacheKey, articles, DEFAULT_KO_CACHE_TTL_MS);
   return articles;
