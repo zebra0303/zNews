@@ -1,6 +1,15 @@
-import { DOMAIN_BIGRAMS, ENGLISH_STOPWORDS, KOREAN_STOPWORDS } from './stopwords';
+import {
+  DOMAIN_BIGRAMS,
+  DOMAIN_PRIORITY_TERMS,
+  ENGLISH_STOPWORDS,
+  KOREAN_DOMAIN_PHRASES,
+  KOREAN_NON_MODEL_PREFIXES,
+  KOREAN_STOPWORDS,
+} from './stopwords';
 import {
   containsHangul,
+  isKoreanNumericCounter,
+  isKoreanPredicate,
   normalizeKeyword,
   stripHtmlAndDecode,
   stripKoreanSuffix,
@@ -23,8 +32,14 @@ interface TextSpan {
 const SPECIAL_TECH_TOKEN_REGEX =
   /\b(?:[A-Za-z]{1,2}\+\+|[A-Za-z]#|[A-Za-z][A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+|[A-Za-z]+-\d+(?:\.\d+)*[A-Za-z]?)(?=$|[\s,.;:!?()[\]"'가-힣])/g;
 
+// Only match Korean model/version compounds when the version token is NOT immediately
+// followed by a Korean counter/unit (e.g., reject "엔비디아 3분의", "기록한 267년", "삼성 10배").
 const KOREAN_MODEL_COMPOUND_REGEX =
-  /([가-힣]{2,})\s+([A-Za-z]?\d{1,4}[A-Za-z]?)(?=$|[\s,.;:!?()[\]"'가-힣])/g;
+  /([가-힣]{2,})\s+([A-Za-z]?\d{1,3}[A-Za-z]?)(?=$|[\s,.;:!?()[\]"'·…“”‘’]|(?:은|는|이|가|을|를|의|에|로|와|과|도|만)(?:$|[\s,.;:!?()[\]"'·…“”‘’]))/g;
+
+// Korean + English acronym/tech token compounds such as "구글 TPU", "삼성 HBM", "엔비디아 GPU"
+const KOREAN_ENGLISH_COMPOUND_REGEX =
+  /([가-힣]{2,6})\s+([A-Z]{2,6}\d?[A-Za-z]?)(?=$|[\s,.;:!?()[\]"'·…“”‘’가-힣])/g;
 
 const ENGLISH_PROPER_BIGRAM_REGEX = /\b([A-Z][a-zA-Z0-9]{1,20})(?=\s+([A-Z][a-zA-Z0-9]{1,20})\b)/g;
 
@@ -32,10 +47,22 @@ const ADJACENT_ENGLISH_BIGRAM_REGEX = /\b([A-Za-z]+)(?=\s+([A-Za-z]+)\b)/g;
 
 const GENERAL_TOKEN_REGEX = /[가-힣A-Za-z0-9][가-힣A-Za-z0-9.+#-]*/g;
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const KOREAN_DOMAIN_PHRASE_PATTERNS = KOREAN_DOMAIN_PHRASES.map((phrase) => ({
+  phrase,
+  normalized: normalizeKeyword(phrase),
+  regex: new RegExp(escapeRegex(phrase), 'gi'),
+}));
+
 function isValidSingleToken(token: string, normalized: string): boolean {
   if (!normalized || normalized.length < 2) return false;
   if (/^\d+(?:\.\d+)*$/.test(normalized)) return false;
+  if (isKoreanNumericCounter(token) || isKoreanNumericCounter(normalized)) return false;
   if (containsHangul(normalized)) {
+    if (isKoreanPredicate(token) || isKoreanPredicate(normalized)) return false;
     return !KOREAN_STOPWORDS.has(normalized);
   }
   if (ENGLISH_STOPWORDS.has(normalized)) return false;
@@ -50,6 +77,14 @@ function preferDisplayLabel(existing: string, incoming: string): string {
   return existing;
 }
 
+function getDomainBoost(normalizedKey: string): number {
+  if (DOMAIN_PRIORITY_TERMS.has(normalizedKey)) return 1.2;
+  // Also boost versioned derivatives of priority terms (e.g. "아이폰18", "트레이니엄2", "hbm4")
+  const base = normalizedKey.replace(/[0-9]+(?:[a-z]+)?$/i, '').trim();
+  if (base.length >= 2 && DOMAIN_PRIORITY_TERMS.has(base)) return 1.0;
+  return 0;
+}
+
 function addCandidate(
   map: Map<string, WeightedCandidate>,
   rawDisplay: string,
@@ -59,6 +94,7 @@ function addCandidate(
 ): void {
   const key = normalizeKeyword(rawDisplay);
   if (!key || key.length < 2) return;
+  const domainBoost = getDomainBoost(key);
   const existing = map.get(key);
   if (existing) {
     existing.weight += weight;
@@ -69,7 +105,7 @@ function addCandidate(
   map.set(key, {
     key,
     displayLabel: rawDisplay.trim(),
-    weight,
+    weight: weight + domainBoost,
     isCompound,
     coveredUnigrams,
   });
@@ -87,13 +123,46 @@ function collectFromSegment(
   const text = stripHtmlAndDecode(rawText);
   if (!text) return;
 
-  // 1. Spaced Korean + model/version compounds ("아이폰 18" -> "아이폰18")
+  // 0. Curated Korean/mixed domain phrases ("구글 TPU", "자체 AI칩", "AI 에이전트", "AI 칩 수출 규제")
+  for (const entry of KOREAN_DOMAIN_PHRASE_PATTERNS) {
+    entry.regex.lastIndex = 0;
+    if (entry.regex.test(text)) {
+      const parts = entry.phrase
+        .split(/\s+/)
+        .map((p) => normalizeKeyword(stripKoreanSuffix(p)))
+        .filter((p) => p.length >= 2);
+      addCandidate(map, entry.phrase, baseWeight + 0.8, true, parts);
+    }
+  }
+
+  // 1. Spaced Korean + model/version compounds ("아이폰 18" -> "아이폰18", "갤럭시 S26")
   for (const match of text.matchAll(KOREAN_MODEL_COMPOUND_REGEX)) {
     const stem = match[1];
     const suffixNum = match[2];
-    if (!KOREAN_STOPWORDS.has(stem)) {
+    const normalizedStem = normalizeKeyword(stem);
+    if (
+      !KOREAN_STOPWORDS.has(normalizedStem) &&
+      !KOREAN_NON_MODEL_PREFIXES.has(normalizedStem) &&
+      !isKoreanPredicate(stem)
+    ) {
       const display = `${stem}${suffixNum}`;
-      addCandidate(map, display, baseWeight + 0.6, true, [normalizeKeyword(stem)]);
+      addCandidate(map, display, baseWeight + 0.6, true, [normalizedStem]);
+    }
+  }
+
+  // 1b. Korean entity + English acronym compound ("구글 TPU", "삼성 HBM4")
+  for (const match of text.matchAll(KOREAN_ENGLISH_COMPOUND_REGEX)) {
+    const koWord = stripKoreanSuffix(match[1]);
+    const enWord = match[2];
+    const koNorm = normalizeKeyword(koWord);
+    const enNorm = normalizeKeyword(enWord);
+    if (
+      koNorm.length >= 2 &&
+      !KOREAN_STOPWORDS.has(koNorm) &&
+      !isKoreanPredicate(koWord) &&
+      !ENGLISH_STOPWORDS.has(enNorm)
+    ) {
+      addCandidate(map, `${koWord} ${enWord}`, baseWeight + 0.6, true, [koNorm, enNorm]);
     }
   }
 
@@ -134,7 +203,7 @@ function collectFromSegment(
     }
   }
 
-  // 5. General single tokens (Korean with suffix stripping, English words, Korean+number)
+  // 5. General single tokens (Korean with suffix stripping, English words, Korean+model)
   for (const match of text.matchAll(GENERAL_TOKEN_REGEX)) {
     const raw = match[0].replace(/^[.+-]+|[.,;:!?-]+$/g, '').replace(/[’']s$/i, '');
     if (!raw) continue;
@@ -147,11 +216,13 @@ function collectFromSegment(
     }
 
     if (containsHangul(raw)) {
+      if (isKoreanNumericCounter(raw) || isKoreanPredicate(raw)) continue;
       const stripped = stripKoreanSuffix(raw);
       const normalized = normalizeKeyword(stripped);
       if (isValidSingleToken(stripped, normalized)) {
-        const hasDigit = /\d/.test(stripped);
-        addCandidate(map, stripped, baseWeight + (hasDigit ? 0.5 : 0), hasDigit);
+        // Only grant model-number bonus when letters/Hangul precede digits (e.g. "아이폰18", "트레이니엄2")
+        const isModelLike = /[가-힣A-Za-z]+\d+[A-Za-z]?$/.test(stripped);
+        addCandidate(map, stripped, baseWeight + (isModelLike ? 0.5 : 0), isModelLike);
       }
       continue;
     }

@@ -44,6 +44,10 @@ export class HttpNewsRepository implements NewsRepository {
     await this.postMutation({ action: 'addEvent', event });
   }
 
+  async updateEventKeywords(eventId: string, keywords: string[]): Promise<void> {
+    await this.postMutation({ action: 'updateEventKeywords', eventId, keywords });
+  }
+
   async removeEventsByArticleAndType(articleId: string, type: InteractionType): Promise<void> {
     await this.postMutation({ action: 'removeEventsByArticleAndType', articleId, type });
   }

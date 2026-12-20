@@ -101,9 +101,9 @@ export function FeedList({
     : [];
 
   return (
-    <section aria-label="뉴스 피드" className="min-w-0 space-y-4">
+    <section aria-label="뉴스 피드" className="min-w-0 space-y-2.5 sm:space-y-3">
       {activeKeywordFilter && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm dark:border-indigo-400/30 dark:bg-indigo-500/15">
+        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/90 px-3 py-2 text-xs sm:text-sm dark:border-indigo-400/30 dark:bg-indigo-500/15">
           <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-100">
             <Search
               className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300"
@@ -218,7 +218,7 @@ export function FeedList({
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-2.5 sm:space-y-3">
           {displayedArticles.map((article) => (
             <ArticleCard
               key={article.id}

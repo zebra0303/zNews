@@ -22,6 +22,7 @@ const VALID_INTERACTION_TYPES = new Set<InteractionType>([
 
 type StateMutationRequest =
   | { action: 'addEvent'; event: InteractionEvent }
+  | { action: 'updateEventKeywords'; eventId: string; keywords: string[] }
   | { action: 'removeEventsByArticleAndType'; articleId: string; type: InteractionType }
   | { action: 'clearEvents' }
   | { action: 'renameKeyword'; oldKeyword: string; newDisplayLabel: string }
@@ -75,6 +76,21 @@ export async function handleStatePost(
         return NextResponse.json({ error: 'Invalid event payload.' }, { status: 400 });
       }
       await repo.addEvent(ev);
+      return NextResponse.json({ ok: true });
+    }
+
+    case 'updateEventKeywords': {
+      if (
+        typeof req.eventId !== 'string' ||
+        !Array.isArray(req.keywords) ||
+        req.keywords.some((k) => typeof k !== 'string')
+      ) {
+        return NextResponse.json(
+          { error: 'Invalid updateEventKeywords payload.' },
+          { status: 400 }
+        );
+      }
+      await repo.updateEventKeywords(req.eventId, req.keywords);
       return NextResponse.json({ ok: true });
     }
 

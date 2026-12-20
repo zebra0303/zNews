@@ -290,20 +290,20 @@ export function AdminDashboard() {
   const canAddRule = excludePhrase.trim().length > 0;
 
   return (
-    <div className="min-h-dvh bg-stone-50 text-stone-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <header className="sticky top-0 z-30 border-b border-stone-200/90 bg-stone-50/90 backdrop-blur-md dark:border-zinc-800/90 dark:bg-zinc-950/88">
-        <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
+    <div className="min-h-dvh bg-zinc-50 text-zinc-900 dark:bg-[#0b0b0e] dark:text-zinc-100">
+      <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/88 backdrop-blur-xl dark:border-zinc-800/80 dark:bg-[#0b0b0e]/88">
+        <div className="mx-auto max-w-[1380px] px-2.5 py-2 sm:px-5 lg:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Link
                 href="/"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-xs transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400/60 dark:hover:text-indigo-300"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200/90 bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400/60 dark:hover:text-indigo-300"
               >
                 <span>← 뉴스 피드로 돌아가기</span>
               </Link>
 
               <div className="min-w-0">
-                <h1 className="truncate text-base font-extrabold tracking-tight text-stone-950 sm:text-lg dark:text-white">
+                <h1 className="truncate text-sm font-extrabold tracking-tight text-zinc-950 sm:text-base dark:text-white">
                   zNews 관리자 — 키워드 &amp; 제외 필터 관리
                 </h1>
               </div>
@@ -312,7 +312,7 @@ export function AdminDashboard() {
             <button
               type="button"
               onClick={handleReopenOnboarding}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>초기 10개 키워드 온보딩 다시 열기</span>
@@ -321,56 +321,65 @@ export function AdminDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-xs font-medium text-stone-500 dark:text-zinc-400">
+      <main className="mx-auto max-w-[1380px] space-y-4 px-2.5 py-3.5 sm:space-y-5 sm:px-5 sm:py-5 lg:px-6">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
+            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
               <span>활성 키워드 수</span>
-              <Hash className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+              <Hash
+                className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400"
+                aria-hidden="true"
+              />
             </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight tabular-nums text-stone-950 dark:text-white">
+            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
               {keywordScores.length}
-              <span className="ml-1 text-xs font-semibold text-stone-500 dark:text-zinc-400">
+              <span className="ml-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                 개
               </span>
             </p>
           </div>
 
-          <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-xs font-medium text-stone-500 dark:text-zinc-400">
+          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
+            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
               <span>등록된 제외 규칙 수</span>
-              <FilterX className="h-4 w-4 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+              <FilterX
+                className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400"
+                aria-hidden="true"
+              />
             </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight tabular-nums text-stone-950 dark:text-white">
+            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
               {exclusionRules.length}
-              <span className="ml-1 text-xs font-semibold text-stone-500 dark:text-zinc-400">
+              <span className="ml-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                 개
               </span>
             </p>
           </div>
 
-          <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-xs font-medium text-stone-500 dark:text-zinc-400">
+          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
+            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
               <span>숨긴 기사 수</span>
-              <EyeOff className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <EyeOff
+                className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+                aria-hidden="true"
+              />
             </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight tabular-nums text-stone-950 dark:text-white">
+            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
               {dismissedArticleIds.length}
-              <span className="ml-1 text-xs font-semibold text-stone-500 dark:text-zinc-400">
+              <span className="ml-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                 건
               </span>
             </p>
           </div>
 
-          <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-xs font-medium text-stone-500 dark:text-zinc-400">
+          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
+            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
               <span>현재 반감기</span>
               <SlidersHorizontal
-                className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
+                className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
                 aria-hidden="true"
               />
             </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight tabular-nums text-stone-950 dark:text-white">
+            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
               {settings.halfLifeDays}일
             </p>
           </div>
@@ -379,7 +388,7 @@ export function AdminDashboard() {
         {/* Section A: Top 30 Keyword Management */}
         <section
           aria-labelledby={topKeywordsHeadingId}
-          className="rounded-2xl border border-stone-200 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90"
+          className="rounded-xl border border-zinc-200/90 bg-white p-3.5 sm:p-5 dark:border-zinc-800/90 dark:bg-zinc-900/90"
         >
           <div className="flex flex-col gap-3 border-b border-stone-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
             <div>
@@ -439,31 +448,36 @@ export function AdminDashboard() {
             </div>
           ) : (
             <>
-              <div className="mt-4 overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby={topKeywordsHeadingId}
+                className="responsive-table-wrap mt-3"
+              >
                 <table
                   aria-label="Top 30 키워드 랭킹"
-                  className="w-full min-w-[720px] border-collapse text-left text-xs"
+                  className="w-full border-collapse text-left text-xs"
                 >
                   <thead>
-                    <tr className="border-b border-stone-200 text-[11px] font-semibold uppercase tracking-wide text-stone-500 dark:border-zinc-800 dark:text-zinc-400">
-                      <th scope="col" className="w-16 py-2.5 pr-3">
+                    <tr className="border-b border-zinc-200 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                      <th scope="col" className="w-14 py-2 pr-3">
                         순위
                       </th>
-                      <th scope="col" className="py-2.5 pr-4">
+                      <th scope="col" className="py-2 pr-4">
                         키워드
                       </th>
-                      <th scope="col" className="w-40 py-2.5 pr-4">
+                      <th scope="col" className="w-40 py-2 pr-4">
                         감쇠 점수
                       </th>
-                      <th scope="col" className="w-36 py-2.5 pr-4">
+                      <th scope="col" className="w-36 py-2 pr-4">
                         기록 / 마지막 활동
                       </th>
-                      <th scope="col" className="w-[330px] py-2.5 text-right">
+                      <th scope="col" className="w-[330px] py-2 text-right">
                         작업
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-zinc-800/80">
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {topKeywords.map((item, idx) => {
                       const rank = idx + 1;
                       const isPinned = item.status === 'pinned';
@@ -479,13 +493,16 @@ export function AdminDashboard() {
                       return (
                         <tr
                           key={item.keyword}
-                          className="group transition-colors hover:bg-stone-50/80 dark:hover:bg-zinc-950/50"
+                          className="group transition-colors hover:bg-zinc-50/80 dark:hover:bg-zinc-950/50"
                         >
-                          <td className="py-3 pr-3 font-bold tabular-nums text-stone-500 dark:text-zinc-400">
+                          <td
+                            data-label="순위"
+                            className="py-2.5 pr-3 font-bold tabular-nums text-zinc-500 dark:text-zinc-400"
+                          >
                             #{rank}
                           </td>
 
-                          <td className="py-3 pr-4">
+                          <td data-label="키워드" className="py-2.5 pr-4">
                             {isEditing ? (
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <input
@@ -535,17 +552,17 @@ export function AdminDashboard() {
                             )}
                           </td>
 
-                          <td className="py-3 pr-4">
+                          <td data-label="감쇠 점수" className="py-2.5 pr-4">
                             <div className="flex items-center gap-2">
-                              <span className="w-11 shrink-0 font-bold tabular-nums text-stone-800 dark:text-zinc-200">
+                              <span className="w-11 shrink-0 font-bold tabular-nums text-zinc-800 dark:text-zinc-200">
                                 {item.score.toFixed(2)}
                               </span>
-                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200/80 dark:bg-zinc-800">
+                              <div className="h-1.5 w-24 flex-1 overflow-hidden rounded-full bg-zinc-200/80 dark:bg-zinc-800">
                                 <div
                                   className={`h-full rounded-full transition-all ${
                                     isDynamicActive
                                       ? 'bg-indigo-600 dark:bg-indigo-400'
-                                      : 'bg-stone-400 dark:bg-zinc-500'
+                                      : 'bg-zinc-400 dark:bg-zinc-500'
                                   }`}
                                   style={{ width: `${barPercent}%` }}
                                 />
@@ -553,7 +570,10 @@ export function AdminDashboard() {
                             </div>
                           </td>
 
-                          <td className="py-3 pr-4 tabular-nums text-stone-600 dark:text-zinc-400">
+                          <td
+                            data-label="활동"
+                            className="py-2.5 pr-4 tabular-nums text-zinc-600 dark:text-zinc-400"
+                          >
                             <span className="font-semibold text-stone-800 dark:text-zinc-200">
                               {item.rawEventCount}회
                             </span>

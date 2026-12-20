@@ -31,6 +31,7 @@ export const HOT_WINDOW_DAYS = 90;
 export const RETENTION_DAYS = 730;
 export const MAX_READ_ARTICLES = 5_000;
 export const MAX_DISMISSED_ARTICLES = 2_000;
+export const MAX_ARTICLE_KEYWORDS_CACHE = 5_000;
 export const MAINTENANCE_WRITE_INTERVAL = 100;
 
 export interface MaintenanceReport {
@@ -173,6 +174,14 @@ export class SqliteNewsRepository implements NewsRepository {
         key TEXT PRIMARY KEY,
         value_json TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS article_keywords (
+        article_id TEXT PRIMARY KEY,
+        keywords_json TEXT NOT NULL,
+        source TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_article_keywords_updated ON article_keywords(updated_at DESC);
     `);
   }
 
@@ -330,6 +339,15 @@ export class SqliteNewsRepository implements NewsRepository {
         )
         .run(maxDismissed);
 
+      this.db
+        .prepare(
+          `DELETE FROM article_keywords
+           WHERE article_id NOT IN (
+             SELECT article_id FROM article_keywords ORDER BY updated_at DESC LIMIT ?
+           )`
+        )
+        .run(MAX_ARTICLE_KEYWORDS_CACHE);
+
       return {
         prunedAncientEvents,
         compactedSourceEvents: candidates.length,
@@ -393,6 +411,38 @@ export class SqliteNewsRepository implements NewsRepository {
     this.db
       .prepare('DELETE FROM interaction_events WHERE article_id = ? AND type = ?')
       .run(articleId, type);
+  }
+
+  async updateEventKeywords(eventId: string, keywords: string[]): Promise<void> {
+    const cleaned = keywords.map((k) => k.trim()).filter((k) => k.length > 0);
+    if (cleaned.length === 0) return;
+    this.db
+      .prepare('UPDATE interaction_events SET keywords_json = ? WHERE id = ?')
+      .run(JSON.stringify(cleaned), eventId);
+  }
+
+  getCachedArticleKeywords(articleId: string): string[] | null {
+    const row = this.db
+      .prepare('SELECT keywords_json FROM article_keywords WHERE article_id = ?')
+      .get(articleId) as { keywords_json: string } | undefined;
+    if (!row) return null;
+    const parsed = parseKeywordsJson(row.keywords_json);
+    return parsed.length > 0 ? parsed : null;
+  }
+
+  setCachedArticleKeywords(articleId: string, keywords: string[], source: string): void {
+    const cleaned = keywords.map((k) => k.trim()).filter((k) => k.length > 0);
+    if (!articleId.trim() || cleaned.length === 0) return;
+    this.db
+      .prepare(
+        `INSERT INTO article_keywords (article_id, keywords_json, source, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(article_id) DO UPDATE SET
+           keywords_json = excluded.keywords_json,
+           source = excluded.source,
+           updated_at = excluded.updated_at`
+      )
+      .run(articleId, JSON.stringify(cleaned), source, Date.now());
   }
 
   async clearEvents(): Promise<void> {

@@ -90,7 +90,7 @@ dialog::backdrop {
   }
 
   body {
-    @apply bg-stone-50 text-stone-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-[#0b0b0e] dark:text-zinc-100;
   }
 
   button,
@@ -98,5 +98,72 @@ dialog::backdrop {
   select,
   input[type='range'] {
     @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:focus-visible:outline-indigo-400;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Modern responsive table container query (stacks into cards on narrow containers) */
+.responsive-table-wrap {
+  container-type: inline-size;
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+@container (width < 640px) {
+  .responsive-table-wrap table,
+  .responsive-table-wrap tbody,
+  .responsive-table-wrap tr,
+  .responsive-table-wrap td {
+    display: block;
+    width: 100%;
+  }
+
+  .responsive-table-wrap thead {
+    display: none;
+  }
+
+  .responsive-table-wrap tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+
+  .responsive-table-wrap tbody tr {
+    border: 1px solid rgb(228 228 231);
+    border-radius: 0.75rem;
+    padding: 0.75rem;
+    background: rgb(255 255 255);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .responsive-table-wrap tbody tr {
+      border-color: rgb(39 39 42);
+      background: rgb(24 24 27 / 0.7);
+    }
+  }
+
+  .responsive-table-wrap tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+    border: 0;
+  }
+
+  .responsive-table-wrap tbody td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: rgb(113 113 122);
+    flex-shrink: 0;
   }
 }

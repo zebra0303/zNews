@@ -594,7 +594,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
     },
 
     async recordArticleClick(article: Article) {
-      const recorded = await enqueueMutation(async () => {
+      const recordedEvent = await enqueueMutation(async () => {
         const timestamp = now();
         const hasRecentClick = get().events.some(
           (event) =>
@@ -604,7 +604,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
             timestamp - event.timestamp < CLICK_DEDUP_WINDOW_MS
         );
         if (hasRecentClick) {
-          return false;
+          return null;
         }
 
         const event: InteractionEvent = {
@@ -630,10 +630,81 @@ export function createNewsStore(deps: StoreDeps = {}) {
             ...computeAffinityState(events, state.rules, state.settings, timestamp),
           };
         });
-        return true;
+        return event;
       });
 
-      if (recorded) {
+      if (recordedEvent) {
+        void (async () => {
+          try {
+            const res = await fetcher('/api/keywords/extract', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                articleId: article.id,
+                title: article.title,
+                summary: article.summary,
+                url: article.url,
+                language: article.language,
+              }),
+            });
+            if (!res.ok) return;
+            const data = (await res.json()) as { keywords?: unknown };
+            if (!Array.isArray(data.keywords)) return;
+            const refined = data.keywords
+              .filter((k): k is string => typeof k === 'string')
+              .map((k) => k.trim())
+              .filter((k) => k.length > 0);
+            if (refined.length === 0) return;
+
+            const initialNorm = new Set(recordedEvent.keywords.map(normalizeKeyword));
+            const refinedNorm = new Set(refined.map(normalizeKeyword));
+            const isSame =
+              initialNorm.size === refinedNorm.size &&
+              Array.from(refinedNorm).every((k) => initialNorm.has(k));
+            if (isSame) return;
+
+            const updated = await enqueueMutation(async () => {
+              const targetExists = get().events.some((ev) => ev.id === recordedEvent.id);
+              if (!targetExists) return false;
+
+              const repo = await getRepo();
+              await repo.updateEventKeywords?.(recordedEvent.id, refined);
+
+              const updateTime = now();
+              set((state) => {
+                const events = state.events.map((ev) =>
+                  ev.id === recordedEvent.id ? { ...ev, keywords: refined } : ev
+                );
+                const defaultArticles = state.defaultArticles.map((item) =>
+                  item.id === article.id ? { ...item, keywords: refined } : item
+                );
+                const dynamicArticlesByKey: NewsStoreState['dynamicArticlesByKey'] = {};
+                for (const [key, entry] of Object.entries(state.dynamicArticlesByKey)) {
+                  dynamicArticlesByKey[key] = {
+                    ...entry,
+                    articles: entry.articles.map((item) =>
+                      item.id === article.id ? { ...item, keywords: refined } : item
+                    ),
+                  };
+                }
+                return {
+                  events,
+                  defaultArticles,
+                  dynamicArticlesByKey,
+                  ...computeAffinityState(events, state.rules, state.settings, updateTime),
+                };
+              });
+              return true;
+            });
+
+            if (updated) {
+              await get().syncDynamicFeeds(false);
+            }
+          } catch {
+            // Ignore background AI refinement errors; heuristic keywords remain persisted.
+          }
+        })();
+
         await get().syncDynamicFeeds(false);
       }
     },

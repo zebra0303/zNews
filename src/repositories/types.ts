@@ -27,6 +27,7 @@ export interface NewsStateSnapshot {
 export interface NewsRepository {
   getEvents(): Promise<InteractionEvent[]>;
   addEvent(event: InteractionEvent): Promise<void>;
+  updateEventKeywords?(eventId: string, keywords: string[]): Promise<void>;
   removeEventsByArticleAndType(articleId: string, type: InteractionType): Promise<void>;
   clearEvents(): Promise<void>;
 

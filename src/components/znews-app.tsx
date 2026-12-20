@@ -156,7 +156,7 @@ export function ZNewsApp() {
   };
 
   return (
-    <div className="min-h-dvh bg-stone-50 text-stone-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="min-h-dvh bg-zinc-50 text-zinc-900 dark:bg-[#0b0b0e] dark:text-zinc-100">
       <HeaderBar
         selectedCategory={selectedCategory}
         selectedLanguage={selectedLanguage}
@@ -170,8 +170,8 @@ export function ZNewsApp() {
         onOpenMobileInterests={() => setIsMobileDrawerOpen(true)}
       />
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <main className="mx-auto max-w-[1380px] px-2.5 py-3 sm:px-5 sm:py-5 lg:px-6">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <FeedList
             articles={visibleArticles}
             sourceStatuses={sourceStatuses}
@@ -196,7 +196,7 @@ export function ZNewsApp() {
           />
 
           <aside aria-label="관심사 및 설정" className="hidden lg:block">
-            <div className="sticky top-32 max-h-[calc(100dvh-9rem)] overflow-y-auto pr-1">
+            <div className="sticky top-24 max-h-[calc(100dvh-7rem)] overflow-y-auto pr-1">
               <InterestPanel {...sharedPanelProps} />
             </div>
           </aside>

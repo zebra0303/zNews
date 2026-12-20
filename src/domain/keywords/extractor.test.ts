@@ -134,4 +134,49 @@ describe('extractKeywords', () => {
     expect(kws).toContain('DeepSeek R1');
     expect(kws.map(normalizeKeyword)).toContain('deepseek r1');
   });
+
+  it('rejects Korean numeric counters, fractions, and conjugated verbs/exclamations while keeping domain entities', () => {
+    const kws = extractKeywords({
+      title:
+        '엔비디아 3분의 1 가격이라니… 아마존 트레이니엄·구글 TPU로 자체 AI칩 전쟁 시작됐다 - 매일경제',
+      summary:
+        'AI 칩 수출 규제와 AI 에이전트 확산 속에서 빅테크들이 엔비디아 의존도를 낮추고 자체 AI칩 도입을 가속하고 있다.',
+      maxKeywords: 6,
+    });
+    const normalized = kws.map(normalizeKeyword);
+    expect(normalized).toContain('엔비디아');
+    expect(normalized).toContain('트레이니엄');
+    expect(normalized).toContain('구글 tpu');
+    expect(normalized.some((k) => k.includes('ai칩') || k.includes('ai 칩'))).toBe(true);
+    expect(normalized).not.toContain('3분');
+    expect(normalized).not.toContain('분의1');
+    expect(normalized).not.toContain('분의 1');
+    expect(normalized).not.toContain('가격이라니');
+    expect(normalized).not.toContain('가격');
+    expect(normalized).not.toContain('시작됐다');
+    expect(normalized).not.toContain('시작');
+    expect(normalized).not.toContain('전쟁');
+  });
+
+  it('rejects Korean unit/counter tokens and verb predicates in general headlines', () => {
+    const kws = extractKeywords({
+      title: '삼성전자 HBM4 10배 성능 기록한 267년만의 혁신… 50억원 투자 밝혔다',
+      summary: 'TSMC와 경쟁이 커졌다며 3개월 만에 1위 탈환에 나섰다.',
+      maxKeywords: 6,
+    });
+    const normalized = kws.map(normalizeKeyword);
+    expect(normalized).toContain('삼성전자');
+    expect(normalized).toContain('hbm4');
+    expect(normalized).toContain('tsmc');
+    expect(normalized).not.toContain('10배');
+    expect(normalized).not.toContain('267년');
+    expect(normalized).not.toContain('267년만');
+    expect(normalized).not.toContain('50억');
+    expect(normalized).not.toContain('50억원');
+    expect(normalized).not.toContain('3개월');
+    expect(normalized).not.toContain('1위');
+    expect(normalized).not.toContain('기록한');
+    expect(normalized).not.toContain('커졌다');
+    expect(normalized).not.toContain('나섰다');
+  });
 });

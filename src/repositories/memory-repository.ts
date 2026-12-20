@@ -51,6 +51,15 @@ export class MemoryRepository implements NewsRepository {
     });
   }
 
+  async updateEventKeywords(eventId: string, keywords: string[]): Promise<void> {
+    const existing = this.events.get(eventId);
+    if (!existing) return;
+    this.events.set(eventId, {
+      ...existing,
+      keywords: [...keywords],
+    });
+  }
+
   async removeEventsByArticleAndType(articleId: string, type: InteractionType): Promise<void> {
     for (const [id, event] of this.events.entries()) {
       if (event.articleId === articleId && event.type === type) {

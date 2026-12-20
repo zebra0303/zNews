@@ -2,12 +2,18 @@ const KOREAN_SUFFIXES = [
   '에서는',
   '으로는',
   '이라는',
+  '이라니',
   '까지는',
   '부터는',
   '에게는',
   '한테는',
   '처럼은',
   '보다는',
+  '부터다',
+  '뿐이다',
+  '까지다',
+  '마저도',
+  '이라도',
   '에서',
   '으로',
   '부터',
@@ -19,16 +25,23 @@ const KOREAN_SUFFIXES = [
   '마저',
   '조차',
   '밖에',
+  '라니',
+  '일까',
+  '인가',
+  '라도',
+  '만의',
+  '만은',
+  '만에',
+  '들이',
+  '들은',
+  '들을',
+  '들의',
+  '들도',
+  '들과',
   '이나',
   '이며',
   '이고',
   '이다',
-  '했다',
-  '하는',
-  '되는',
-  '된다',
-  '하며',
-  '하고',
   '에도',
   '에만',
   '로도',
@@ -49,6 +62,22 @@ const KOREAN_SUFFIXES = [
   '도',
   '만',
 ];
+
+const KOREAN_NUMERIC_COUNTER_REGEX =
+  /^\d+(?:[.,]\d+)?(?:분의|분|배|년만|년|개월|달|월|일|주|시간|초|위|차|단|개|명|건|회|종|곳|대|원|만원|억원|조원|천원|억|조|만|천|백|달러|센트|유로|엔|위안|%|퍼센트|포인트|단계|세대|점|호|층|편|부|권|장|쪽|가지|배수|배로|나노|nm|ghz|mhz|gb|tb|mb|kb|kw|mw|gw|km|cm|mm|kg|mg)$/i;
+
+const KOREAN_PREDICATE_ENDING_REGEX =
+  /(?:[가-힣]+(?:됐다|했다|졌다|났다|섰다|왔다|갔다|봤다|줬다|쳤다|탔다|냈다|뺐다|뒀다|렀다|켰다|혔다|렸다|였다|었다|았다|한다|된다|있다|없다|같다|싶다|크다|작다|높다|낮다|많다|적다|좋다|빠르다|느리다|는데|지만|하며|하고|해서|하여|되며|되고|돼서|되어|하기|되기|하는|되는|했던|됐던|적인|스러운|추고|피고|우고|리고|앞서|이어|따라|통해|위해|대해|관해|인해|비해)|[가-힣]{2,}(?:한|된|할|될|함|됨))$/;
+
+export function isKoreanNumericCounter(token: string): boolean {
+  return KOREAN_NUMERIC_COUNTER_REGEX.test(token.trim());
+}
+
+export function isKoreanPredicate(token: string): boolean {
+  const trimmed = token.trim();
+  if (!containsHangul(trimmed)) return false;
+  return KOREAN_PREDICATE_ENDING_REGEX.test(trimmed);
+}
 
 function decodeCodePoint(codePoint: number): string {
   return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
