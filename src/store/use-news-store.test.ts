@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  Article,
-  DefaultFeedsResponse,
-  SearchFeedsResponse,
-} from '@/domain/types';
+import type { Article, DefaultFeedsResponse, SearchFeedsResponse } from '@/domain/types';
 import { MemoryRepository } from '@/repositories/memory-repository';
 import { createNewsStore } from './use-news-store';
 
@@ -151,13 +147,20 @@ describe('useNewsStore', () => {
 
     // Personalized and language filters narrow the blended feed accurately
     store.getState().setSelectedCategory('personalized');
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).toEqual([
-      'dyn-iphone-1',
-      'def-iphone',
-    ]);
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).toEqual(['dyn-iphone-1', 'def-iphone']);
     store.getState().setSelectedCategory('all');
     store.getState().setSelectedLanguage('en');
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).toEqual(['def-general']);
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).toEqual(['def-general']);
     store.getState().setSelectedLanguage('all');
 
     // Duplicate click within 60 seconds should be ignored
@@ -226,7 +229,10 @@ describe('useNewsStore', () => {
 
     expect(searchQueries.sort()).toEqual(['en:GPT-5', 'en:Riemann', 'ko:아이폰18']);
 
-    const visibleIds = state.getVisibleArticles().map((a) => a.id).sort();
+    const visibleIds = state
+      .getVisibleArticles()
+      .map((a) => a.id)
+      .sort();
     expect(visibleIds).toEqual(['onb-GPT-5', 'onb-Riemann', 'onb-아이폰18']);
   });
 
@@ -345,8 +351,18 @@ describe('useNewsStore', () => {
     });
     expect(store.getState().negativeAffinities['아이폰18']).toBeUndefined();
     expect(store.getState().events).toHaveLength(0);
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).toContain('iphone-tech');
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).not.toContain('iphone-stock');
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).toContain('iphone-tech');
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).not.toContain('iphone-stock');
 
     // Plain dismiss (without excludePhrase) still applies -1.5 negative affinity
     await store.getState().dismissArticle(coinA);
@@ -397,7 +413,10 @@ describe('useNewsStore', () => {
       excludePhrase: '주가',
     });
 
-    const visibleIds = store.getState().getVisibleArticles().map((a) => a.id);
+    const visibleIds = store
+      .getState()
+      .getVisibleArticles()
+      .map((a) => a.id);
     expect(visibleIds).not.toContain('apple-stock');
     expect(visibleIds).toContain('apple-iphone');
     expect(visibleIds).toContain('nvidia-stock');
@@ -405,7 +424,12 @@ describe('useNewsStore', () => {
     const ruleId = store.getState().exclusionRules[0].id;
     await store.getState().deleteExclusionRule(ruleId);
     expect(store.getState().exclusionRules).toHaveLength(0);
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).toContain('apple-stock');
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).toContain('apple-stock');
   });
 
   it('handles Admin renameKeyword, adjustKeywordBoost, and deleteKeyword with repo persistence & feed re-sync', async () => {
@@ -516,11 +540,21 @@ describe('useNewsStore', () => {
 
     // Bookmarks view
     store.getState().setSelectedCategory('bookmarks');
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).toEqual(['art-1']);
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).toEqual(['art-1']);
 
     // Science-math filter
     store.getState().setSelectedCategory('science-math');
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).toEqual(['art-2']);
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).toEqual(['art-2']);
 
     // Reverse toggles
     await store.getState().toggleLike(article);
@@ -560,8 +594,9 @@ describe('useNewsStore', () => {
     await store.getState().togglePinKeyword('Riemann', 'Riemann');
 
     const countSearchCalls = () =>
-      fetcher.mock.calls.filter(([input]) =>
-        new URL(toUrlString(input), 'http://localhost').pathname === '/api/feeds/search'
+      fetcher.mock.calls.filter(
+        ([input]) =>
+          new URL(toUrlString(input), 'http://localhost').pathname === '/api/feeds/search'
       ).length;
 
     expect(countSearchCalls()).toBe(1);
@@ -579,8 +614,9 @@ describe('useNewsStore', () => {
     await store.getState().refreshAllFeeds();
     expect(countSearchCalls()).toBe(2);
     const lastDefaultCall = toUrlString(
-      fetcher.mock.calls.findLast(([input]) =>
-        new URL(toUrlString(input), 'http://localhost').pathname === '/api/feeds/default'
+      fetcher.mock.calls.findLast(
+        ([input]) =>
+          new URL(toUrlString(input), 'http://localhost').pathname === '/api/feeds/default'
       )![0]
     );
     expect(lastDefaultCall).toContain('refresh=1');
@@ -635,11 +671,21 @@ describe('useNewsStore', () => {
 
     // Hidden from normal feed
     store.getState().setSelectedCategory('all');
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).not.toContain('bm-1');
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).not.toContain('bm-1');
 
     // Still visible inside bookmarks view
     store.getState().setSelectedCategory('bookmarks');
-    expect(store.getState().getVisibleArticles().map((a) => a.id)).toEqual(['bm-1']);
+    expect(
+      store
+        .getState()
+        .getVisibleArticles()
+        .map((a) => a.id)
+    ).toEqual(['bm-1']);
   });
 
   it('invalidates stale in-flight dynamic fetches on deleteKeyword and accepts re-added keyword fetch', async () => {
@@ -703,9 +749,9 @@ describe('useNewsStore', () => {
     );
     await addSecondPromise;
 
-    expect(store.getState().dynamicArticlesByKey['ko:아이폰18']?.articles.map((a) => a.id)).toEqual([
-      'fresh-article',
-    ]);
+    expect(store.getState().dynamicArticlesByKey['ko:아이폰18']?.articles.map((a) => a.id)).toEqual(
+      ['fresh-article']
+    );
     expect(store.getState().activeDynamicQueries).toEqual([]);
   });
 
@@ -729,7 +775,12 @@ describe('useNewsStore', () => {
       const lang = (url.searchParams.get('lang') ?? 'en') as 'ko' | 'en';
       return jsonResponse(
         makeSearchResponse(q, lang, [
-          makeArticle({ id: 'cached-rust', title: 'Rust news', language: 'en', keywords: ['Rust'] }),
+          makeArticle({
+            id: 'cached-rust',
+            title: 'Rust news',
+            language: 'en',
+            keywords: ['Rust'],
+          }),
         ])
       );
     });
@@ -795,10 +846,7 @@ describe('useNewsStore', () => {
     expect(clickEvents).toHaveLength(1);
 
     // Rapid double-toggle on like ends unliked
-    await Promise.all([
-      store.getState().toggleLike(article),
-      store.getState().toggleLike(article),
-    ]);
+    await Promise.all([store.getState().toggleLike(article), store.getState().toggleLike(article)]);
     expect(store.getState().isArticleLiked('race-1')).toBe(false);
     expect((await repo.getEvents()).filter((e) => e.type === 'like')).toHaveLength(0);
 

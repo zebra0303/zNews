@@ -2,12 +2,7 @@ export type ArticleLanguage = 'ko' | 'en';
 
 export type ArticleCategory = 'tech' | 'science' | 'math' | 'personalized';
 
-export type ArticleSource =
-  | 'hn'
-  | 'arxiv'
-  | 'quanta'
-  | 'google-news-ko'
-  | 'google-news-en';
+export type ArticleSource = 'hn' | 'arxiv' | 'quanta' | 'google-news-ko' | 'google-news-en';
 
 export interface Article {
   id: string;
@@ -52,10 +47,7 @@ export interface ExclusionRule {
 }
 
 export type ExclusionReason =
-  | 'dismissed'
-  | 'global_phrase'
-  | 'keyword_phrase'
-  | 'negative_interest';
+  'dismissed' | 'global_phrase' | 'keyword_phrase' | 'negative_interest';
 
 export interface BookmarkedArticle {
   articleId: string;
@@ -116,11 +108,6 @@ export interface SearchFeedsResponse {
   fetchedAt: string;
 }
 
-export type FeedCategoryFilter =
-  | 'all'
-  | 'personalized'
-  | 'tech'
-  | 'science-math'
-  | 'bookmarks';
+export type FeedCategoryFilter = 'all' | 'personalized' | 'tech' | 'science-math' | 'bookmarks';
 
 export type FeedLanguageFilter = 'all' | 'ko' | 'en';

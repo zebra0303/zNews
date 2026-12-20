@@ -63,7 +63,7 @@ export function truncateText(text: string, maxLength: number): string {
 export async function fetchWithTimeout(
   url: string,
   timeoutMs = 7000,
-  accept = 'application/rss+xml, application/atom+xml, application/xml, application/json, text/xml;q=0.9, */*;q=0.8',
+  accept = 'application/rss+xml, application/atom+xml, application/xml, application/json, text/xml;q=0.9, */*;q=0.8'
 ): Promise<Response> {
   return fetch(url, {
     headers: {

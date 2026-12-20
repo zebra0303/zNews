@@ -94,13 +94,9 @@ export function ZNewsApp() {
     [bookmarks]
   );
 
-  const mutedRules = useMemo(
-    () => rules.filter((rule) => rule.status === 'muted'),
-    [rules]
-  );
+  const mutedRules = useMemo(() => rules.filter((rule) => rule.status === 'muted'), [rules]);
 
-  const isOnboardingOpen =
-    isHydrated && (!settings.onboardingCompleted || showOnboardingOverride);
+  const isOnboardingOpen = isHydrated && (!settings.onboardingCompleted || showOnboardingOverride);
 
   const handleOnboardingDismiss = useCallback(async () => {
     if (settings.onboardingCompleted) {
@@ -184,10 +180,7 @@ export function ZNewsApp() {
             onKeywordClick={handleKeywordClick}
           />
 
-          <aside
-            aria-label="관심사 및 설정"
-            className="hidden lg:block"
-          >
+          <aside aria-label="관심사 및 설정" className="hidden lg:block">
             <div className="sticky top-32">
               <InterestPanel {...sharedPanelProps} />
             </div>

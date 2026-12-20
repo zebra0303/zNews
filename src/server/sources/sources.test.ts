@@ -56,7 +56,9 @@ describe('xml-parser helpers', () => {
     expect(asArray(['a', 'b'])).toEqual(['a', 'b']);
 
     expect(extractTextNode('  hello  ')).toBe('hello');
-    expect(extractTextNode({ '#text': '  Quanta  ', '@_url': 'https://example.com' })).toBe('Quanta');
+    expect(extractTextNode({ '#text': '  Quanta  ', '@_url': 'https://example.com' })).toBe(
+      'Quanta'
+    );
     expect(extractTextNode(123)).toBe('123');
     expect(extractTextNode(null)).toBe('');
   });
@@ -78,7 +80,7 @@ describe('xml-parser helpers', () => {
     expect(init?.cache).toBe('no-store');
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     expect((init?.headers as Record<string, string>)['User-Agent']).toBe(
-      'zNews/1.0 (+https://localhost)',
+      'zNews/1.0 (+https://localhost)'
     );
     expect((init?.headers as Record<string, string>).Accept).toBeTruthy();
   });
@@ -123,24 +125,18 @@ describe('normalizeHackerNewsItem', () => {
 
   it('skips deleted, dead, non-story, missing title, and unsafe URL items', () => {
     expect(
-      normalizeHackerNewsItem({ id: 1, type: 'story', title: 'Deleted', deleted: true }),
+      normalizeHackerNewsItem({ id: 1, type: 'story', title: 'Deleted', deleted: true })
     ).toBeNull();
-    expect(
-      normalizeHackerNewsItem({ id: 2, type: 'story', title: 'Dead', dead: true }),
-    ).toBeNull();
-    expect(
-      normalizeHackerNewsItem({ id: 3, type: 'comment', title: 'Comment' }),
-    ).toBeNull();
-    expect(
-      normalizeHackerNewsItem({ id: 4, type: 'story', title: '   ' }),
-    ).toBeNull();
+    expect(normalizeHackerNewsItem({ id: 2, type: 'story', title: 'Dead', dead: true })).toBeNull();
+    expect(normalizeHackerNewsItem({ id: 3, type: 'comment', title: 'Comment' })).toBeNull();
+    expect(normalizeHackerNewsItem({ id: 4, type: 'story', title: '   ' })).toBeNull();
     expect(
       normalizeHackerNewsItem({
         id: 5,
         type: 'story',
         title: 'Bad scheme',
         url: 'javascript:alert(1)',
-      }),
+      })
     ).toBeNull();
   });
 });
@@ -235,10 +231,10 @@ describe('parseQuantaRssXml', () => {
 describe('Google News RSS adapter', () => {
   it('builds ko and en search URLs properly', () => {
     expect(buildGoogleNewsSearchUrl('양자 컴퓨팅', 'ko')).toBe(
-      'https://news.google.com/rss/search?q=%EC%96%91%EC%9E%90%20%EC%BB%B4%ED%93%A8%ED%8C%85&hl=ko&gl=KR&ceid=KR:ko',
+      'https://news.google.com/rss/search?q=%EC%96%91%EC%9E%90%20%EC%BB%B4%ED%93%A8%ED%8C%85&hl=ko&gl=KR&ceid=KR:ko'
     );
     expect(buildGoogleNewsSearchUrl('AI agents', 'en')).toBe(
-      'https://news.google.com/rss/search?q=AI%20agents&hl=en-US&gl=US&ceid=US:en',
+      'https://news.google.com/rss/search?q=AI%20agents&hl=en-US&gl=US&ceid=US:en'
     );
   });
 
@@ -333,22 +329,22 @@ describe('Google News RSS adapter', () => {
 describe('Route Handlers', () => {
   it('GET /api/feeds/search returns 400 for empty q, overly long q, or invalid lang', async () => {
     const emptyQ = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=%20%20&lang=ko'),
+      new NextRequest('http://localhost/api/feeds/search?q=%20%20&lang=ko')
     );
     expect(emptyQ.status).toBe(400);
 
     const longQ = await getSearchFeeds(
-      new NextRequest(`http://localhost/api/feeds/search?q=${'a'.repeat(81)}&lang=en`),
+      new NextRequest(`http://localhost/api/feeds/search?q=${'a'.repeat(81)}&lang=en`)
     );
     expect(longQ.status).toBe(400);
 
     const invalidLang = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=ai&lang=fr'),
+      new NextRequest('http://localhost/api/feeds/search?q=ai&lang=fr')
     );
     expect(invalidLang.status).toBe(400);
 
     const missingLang = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=ai'),
+      new NextRequest('http://localhost/api/feeds/search?q=ai')
     );
     expect(missingLang.status).toBe(400);
   });
@@ -365,12 +361,10 @@ describe('Route Handlers', () => {
   </item>
 </channel></rss>`;
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(rssXml, { status: 200 }),
-    );
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(rssXml, { status: 200 }));
 
     const okRes = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=Compiler&lang=en&refresh=1'),
+      new NextRequest('http://localhost/api/feeds/search?q=Compiler&lang=en&refresh=1')
     );
     expect(okRes.status).toBe(200);
     const okBody = await okRes.json();
@@ -380,17 +374,18 @@ describe('Route Handlers', () => {
     expect(okBody.fetchedAt).toBeTruthy();
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response('upstream error', { status: 503 }),
+      new Response('upstream error', { status: 503 })
     );
     const errRes = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=FailQuery&lang=en&refresh=1'),
+      new NextRequest('http://localhost/api/feeds/search?q=FailQuery&lang=en&refresh=1')
     );
     expect(errRes.status).toBe(502);
   });
 
   it('GET /api/feeds/default isolates partial source failures and returns healthy feeds', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('hacker-news.firebaseio.com/v0/topstories.json')) {
         return new Response(JSON.stringify([1001]), { status: 200 });
       }
@@ -403,7 +398,7 @@ describe('Route Handlers', () => {
             url: 'https://example.com/hn-1001',
             time: 1766196000,
           }),
-          { status: 200 },
+          { status: 200 }
         );
       }
       if (url.includes('export.arxiv.org')) {
@@ -412,20 +407,20 @@ describe('Route Handlers', () => {
       if (url.includes('quantamagazine.org')) {
         return new Response(
           `<rss version="2.0"><channel><item><title>Quanta Math</title><link>https://www.quantamagazine.org/m1/</link><category>Math</category><description>Desc</description></item></channel></rss>`,
-          { status: 200 },
+          { status: 200 }
         );
       }
       if (url.includes('news.google.com')) {
         return new Response(
           `<rss version="2.0"><channel><item><title>국내 AI 동향 - ZDNet Korea</title><link>https://news.google.com/rss/articles/ko-default</link><description>요약</description></item></channel></rss>`,
-          { status: 200 },
+          { status: 200 }
         );
       }
       return new Response('not found', { status: 404 });
     });
 
     const res = await getDefaultFeeds(
-      new NextRequest('http://localhost/api/feeds/default?refresh=1'),
+      new NextRequest('http://localhost/api/feeds/default?refresh=1')
     );
     expect(res.status).toBe(200);
     const body = await res.json();

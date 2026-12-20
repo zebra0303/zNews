@@ -73,18 +73,20 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
 
-  useEffect(() => {
-    isOpenRef.current = isOpen;
-  }, [isOpen]);
-
-  useEffect(() => {
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
     if (isOpen) {
       setNotice(null);
       setIsSubmitting(false);
       setDraft('');
       setSelectedKeywords([]);
     }
+  }
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
   }, [isOpen]);
 
   useEffect(() => {
@@ -187,9 +189,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
 
     const pending = splitKeywordInput(draft);
     const finalKeywords =
-      pending.length > 0
-        ? appendUniqueKeywords(selectedKeywords, pending).next
-        : selectedKeywords;
+      pending.length > 0 ? appendUniqueKeywords(selectedKeywords, pending).next : selectedKeywords;
 
     setIsSubmitting(true);
     try {
@@ -244,8 +244,8 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
               id={descriptionId}
               className="text-sm leading-relaxed text-stone-600 dark:text-zinc-400"
             >
-              최대 10개까지 입력할 수 있습니다 (모두 채우지 않거나 건너뛰어도 됩니다). 입력한
-              키워드 위주의 최신 기사를 바로 불러옵니다.
+              최대 10개까지 입력할 수 있습니다 (모두 채우지 않거나 건너뛰어도 됩니다). 입력한 키워드
+              위주의 최신 기사를 바로 불러옵니다.
             </p>
           </div>
           <button
@@ -301,9 +301,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-stone-600 dark:text-zinc-400">
-              선택한 키워드
-            </p>
+            <p className="text-xs font-semibold text-stone-600 dark:text-zinc-400">선택한 키워드</p>
             {selectedKeywords.length === 0 ? (
               <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-3 text-xs text-stone-500 dark:border-zinc-700 dark:bg-zinc-950/50 dark:text-zinc-400">
                 아직 선택한 키워드가 없습니다. 직접 입력하거나 아래 추천 키워드를 눌러 추가해

@@ -1,15 +1,6 @@
 'use client';
 
-import {
-  Ban,
-  Bookmark,
-  Check,
-  Clock,
-  ExternalLink,
-  FilterX,
-  Heart,
-  Sparkles,
-} from 'lucide-react';
+import { Ban, Bookmark, Check, Clock, ExternalLink, FilterX, Heart, Sparkles } from 'lucide-react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import type { ArticleCategory, RankedArticle } from '@/domain/types';

@@ -36,9 +36,7 @@ export function normalizeHackerNewsItem(item: HackerNewsRawItem): Article | null
   const cleanTitle = item.title ? stripHtmlAndDecode(item.title) : '';
   if (!cleanTitle) return null;
 
-  const rawUrl = item.url?.trim()
-    ? item.url
-    : `https://news.ycombinator.com/item?id=${item.id}`;
+  const rawUrl = item.url?.trim() ? item.url : `https://news.ycombinator.com/item?id=${item.id}`;
   const safeUrl = sanitizeHttpUrl(rawUrl);
   if (!safeUrl) return null;
 
@@ -101,7 +99,7 @@ export async function fetchHackerNewsArticles(bypassCache = false): Promise<Arti
       if (!res.ok) return null;
       const raw = (await res.json()) as HackerNewsRawItem | null;
       return raw ? normalizeHackerNewsItem(raw) : null;
-    }),
+    })
   );
 
   const articles: Article[] = [];

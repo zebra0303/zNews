@@ -1,10 +1,4 @@
-const TRACKING_PARAMS = new Set([
-  'ref',
-  'fbclid',
-  'gclid',
-  'mc_cid',
-  'mc_eid',
-]);
+const TRACKING_PARAMS = new Set(['ref', 'fbclid', 'gclid', 'mc_cid', 'mc_eid']);
 
 function isTrackingParam(paramName: string): boolean {
   const lower = paramName.toLowerCase();
@@ -46,8 +40,8 @@ export function canonicalizeUrl(rawUrl: string): string {
       keptParams.push([key, value]);
     }
   });
-  keptParams.sort(([aKey, aVal], [bKey, bVal]) =>
-    aKey.localeCompare(bKey) || aVal.localeCompare(bVal),
+  keptParams.sort(
+    ([aKey, aVal], [bKey, bVal]) => aKey.localeCompare(bKey) || aVal.localeCompare(bVal)
   );
 
   parsed.search = '';

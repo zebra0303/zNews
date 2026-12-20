@@ -45,7 +45,7 @@ export function parseQuantaRssXml(xml: string): Article[] {
       : title;
 
     const categories = asArray(item.category).map((cat) =>
-      stripHtmlAndDecode(extractTextNode(cat)).toLowerCase(),
+      stripHtmlAndDecode(extractTextNode(cat)).toLowerCase()
     );
     const category: ArticleCategory = categories.some((cat) => cat.includes('math'))
       ? 'math'
@@ -81,7 +81,11 @@ export async function fetchQuantaArticles(bypassCache = false): Promise<Article[
     if (cached) return cached;
   }
 
-  const res = await fetchWithTimeout(QUANTA_FEED_URL, 7000, 'application/rss+xml, application/xml, text/xml');
+  const res = await fetchWithTimeout(
+    QUANTA_FEED_URL,
+    7000,
+    'application/rss+xml, application/xml, text/xml'
+  );
   if (!res.ok) {
     throw new Error(`Quanta Magazine feed failed with HTTP ${res.status}`);
   }

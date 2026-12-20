@@ -202,7 +202,9 @@ describe('AdminDashboard', () => {
     fireEvent.change(testTitleInput, { target: { value: '애플 M5 발표' } });
     expect(screen.getByRole('status')).toHaveTextContent('통과');
 
-    const ruleItem = within(rulesList).getByText(/"주가"/).closest('li');
+    const ruleItem = within(rulesList)
+      .getByText(/"주가"/)
+      .closest('li');
     expect(ruleItem).not.toBeNull();
     fireEvent.click(within(ruleItem!).getByRole('button', { name: '삭제' }));
 

@@ -77,9 +77,11 @@ export function FeedList({
   onKeywordClick,
 }: FeedListProps) {
   const failedSources = sourceStatuses
-    ? (Object.entries(sourceStatuses) as Array<
-        [keyof DefaultFeedsResponse['sourceStatuses'], { ok: boolean }]
-      >)
+    ? (
+        Object.entries(sourceStatuses) as Array<
+          [keyof DefaultFeedsResponse['sourceStatuses'], { ok: boolean }]
+        >
+      )
         .filter(([, status]) => !status.ok)
         .map(([key]) => SOURCE_LABELS[key])
     : [];
@@ -89,7 +91,10 @@ export function FeedList({
       {activeKeywordFilter && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm dark:border-indigo-400/30 dark:bg-indigo-500/15">
           <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-100">
-            <Search className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+            <Search
+              className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300"
+              aria-hidden="true"
+            />
             <span>
               키워드 필터: <strong className="font-bold">#{activeKeywordFilter}</strong>
             </span>
@@ -127,7 +132,9 @@ export function FeedList({
       {failedSources.length > 0 && !defaultError && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/80 px-3.5 py-2 text-xs text-amber-800 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-200">
           <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>일부 피드 응답 지연으로 나머지 소스를 우선 표시합니다: {failedSources.join(', ')}</span>
+          <span>
+            일부 피드 응답 지연으로 나머지 소스를 우선 표시합니다: {failedSources.join(', ')}
+          </span>
         </div>
       )}
 
@@ -136,9 +143,15 @@ export function FeedList({
       ) : articles.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-300 bg-white px-6 py-12 text-center dark:border-zinc-700 dark:bg-zinc-900/60">
           {selectedCategory === 'bookmarks' ? (
-            <Bookmark className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500" aria-hidden="true" />
+            <Bookmark
+              className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500"
+              aria-hidden="true"
+            />
           ) : (
-            <FilterX className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500" aria-hidden="true" />
+            <FilterX
+              className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500"
+              aria-hidden="true"
+            />
           )}
           <h2 className="text-base font-bold text-stone-900 dark:text-zinc-100">
             {selectedCategory === 'bookmarks'

@@ -58,7 +58,9 @@ describe('deduplicateArticles', () => {
     const result = deduplicateArticles([first, second]);
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('a1');
-    expect(result[0].summary).toBe('Much longer and more informative summary from the second feed.');
+    expect(result[0].summary).toBe(
+      'Much longer and more informative summary from the second feed.'
+    );
     expect(result[0].originKeyword).toBe('AI');
     expect(result[0].keywords).toHaveLength(8);
     expect(result[0].keywords).toEqual([
@@ -273,9 +275,7 @@ describe('rankAndBlendArticles', () => {
   });
 
   it('applies exclusionCtx filtering and mild negativeAffinity damping during ranking', () => {
-    const scores: KeywordScore[] = [
-      makeScore({ keyword: 'ai', score: 2.0 }),
-    ];
+    const scores: KeywordScore[] = [makeScore({ keyword: 'ai', score: 2.0 })];
     const exclusionRules: ExclusionRule[] = [
       {
         id: 'rule-1',

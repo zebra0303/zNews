@@ -1,19 +1,12 @@
 import { normalizeKeyword } from '../domain/keywords/normalizer';
 import { clampHalfLifeDays, clampMaxDynamicKeywords } from '../domain/scoring/time-decay';
-import type {
-  ExclusionRule,
-  InteractionEvent,
-  KeywordRule,
-  UserSettings,
-} from '../domain/types';
+import type { ExclusionRule, InteractionEvent, KeywordRule, UserSettings } from '../domain/types';
 import { DEFAULT_USER_SETTINGS } from './types';
 
 /** Clamp numeric settings fields to valid domain bounds and ensure boolean completion flag. */
 export function sanitizeSettings(settings?: Partial<UserSettings> | null): UserSettings {
   return {
-    halfLifeDays: clampHalfLifeDays(
-      settings?.halfLifeDays ?? DEFAULT_USER_SETTINGS.halfLifeDays
-    ),
+    halfLifeDays: clampHalfLifeDays(settings?.halfLifeDays ?? DEFAULT_USER_SETTINGS.halfLifeDays),
     maxDynamicKeywords: clampMaxDynamicKeywords(
       settings?.maxDynamicKeywords ?? DEFAULT_USER_SETTINGS.maxDynamicKeywords
     ),
@@ -151,10 +144,7 @@ export function migrateExclusionRuleForRename(
 export function migrateEventForDelete(
   event: InteractionEvent,
   norm: string
-):
-  | { action: 'unchanged' }
-  | { action: 'delete' }
-  | { action: 'update'; event: InteractionEvent } {
+): { action: 'unchanged' } | { action: 'delete' } | { action: 'update'; event: InteractionEvent } {
   const remaining: string[] = [];
   let removed = false;
 

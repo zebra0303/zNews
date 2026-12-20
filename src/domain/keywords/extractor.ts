@@ -139,7 +139,10 @@ function collectFromSegment(
     const raw = match[0].replace(/^[.+-]+|[.,;:!?-]+$/g, '').replace(/[’']s$/i, '');
     if (!raw) continue;
 
-    if (match.index !== undefined && isWithinSpans(match.index, match.index + raw.length, specialSpans)) {
+    if (
+      match.index !== undefined &&
+      isWithinSpans(match.index, match.index + raw.length, specialSpans)
+    ) {
       continue;
     }
 

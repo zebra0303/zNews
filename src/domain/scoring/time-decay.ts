@@ -115,7 +115,7 @@ export function calculateKeywordAffinities(
   const accumulators = new Map<string, KeywordAccumulator>();
 
   for (const event of events) {
-    const weight = Number.isFinite(event.weight) ? event.weight : EVENT_WEIGHTS[event.type] ?? 0;
+    const weight = Number.isFinite(event.weight) ? event.weight : (EVENT_WEIGHTS[event.type] ?? 0);
     const decayFactor = computeDecayFactor(nowMs - event.timestamp, safeHalfLife);
     const contribution = weight * decayFactor;
 
@@ -244,11 +244,7 @@ export function selectDynamicQuerySpecs(
       continue;
     }
 
-    const lang: ArticleLanguage = isHangul
-      ? 'ko'
-      : languageFilter === 'ko'
-        ? 'ko'
-        : 'en';
+    const lang: ArticleLanguage = isHangul ? 'ko' : languageFilter === 'ko' ? 'ko' : 'en';
     const queryKey = `${lang}:${item.keyword}`;
     if (seenKeys.has(queryKey)) continue;
     seenKeys.add(queryKey);

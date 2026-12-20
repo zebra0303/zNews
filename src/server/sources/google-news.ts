@@ -52,7 +52,7 @@ function isDuplicateTitleDescription(
   description: string,
   cleanTitle: string,
   publisher?: string,
-  sourceLabel?: string,
+  sourceLabel?: string
 ): boolean {
   if (!description) return true;
 
@@ -73,7 +73,7 @@ function isDuplicateTitleDescription(
 function buildFallbackSummary(
   sourceLabel: string,
   lang: ArticleLanguage,
-  originKeyword?: string,
+  originKeyword?: string
 ): string {
   if (originKeyword) {
     return lang === 'ko'
@@ -88,10 +88,7 @@ function buildFallbackSummary(
 /**
  * Parses Google News RSS XML into normalized Articles with publisher extraction and safe URLs.
  */
-export function parseGoogleNewsRssXml(
-  xml: string,
-  options: ParseGoogleNewsOptions,
-): Article[] {
+export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptions): Article[] {
   const limit = options.limit ?? 10;
   const originTrimmed = options.originKeyword?.trim() || undefined;
   const parsed = xmlParser.parse(xml) as {
@@ -164,7 +161,7 @@ export function parseGoogleNewsRssXml(
 export async function fetchGoogleNewsSearch(
   query: string,
   lang: ArticleLanguage,
-  bypassCache = false,
+  bypassCache = false
 ): Promise<Article[]> {
   const trimmed = query.trim();
   const cacheKey = `gn:search:${lang}:${trimmed.toLowerCase()}`;
@@ -176,7 +173,7 @@ export async function fetchGoogleNewsSearch(
   const res = await fetchWithTimeout(
     buildGoogleNewsSearchUrl(trimmed, lang),
     7000,
-    'application/rss+xml, application/xml, text/xml',
+    'application/rss+xml, application/xml, text/xml'
   );
   if (!res.ok) {
     throw new Error(`Google News search failed with HTTP ${res.status}`);
@@ -211,7 +208,7 @@ export async function fetchDefaultKoreanTechArticles(bypassCache = false): Promi
     const res = await fetchWithTimeout(
       GOOGLE_NEWS_KO_TECH_URL,
       7000,
-      'application/rss+xml, application/xml, text/xml',
+      'application/rss+xml, application/xml, text/xml'
     );
     if (!res.ok) {
       throw new Error(`Google News Korean tech headlines failed with HTTP ${res.status}`);
@@ -230,7 +227,7 @@ export async function fetchDefaultKoreanTechArticles(bypassCache = false): Promi
     const fallbackRes = await fetchWithTimeout(
       buildGoogleNewsSearchUrl(GOOGLE_NEWS_KO_FALLBACK_QUERY, 'ko'),
       7000,
-      'application/rss+xml, application/xml, text/xml',
+      'application/rss+xml, application/xml, text/xml'
     );
     if (!fallbackRes.ok) {
       if (primaryError instanceof Error) {

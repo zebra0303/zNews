@@ -4,7 +4,9 @@ import { canonicalizeUrl, createArticleId, sanitizeHttpUrl } from './url';
 describe('url utilities', () => {
   it('accepts valid http/https URLs and rejects unsafe schemes', () => {
     expect(sanitizeHttpUrl('https://example.com/news?a=1')).toBe('https://example.com/news?a=1');
-    expect(sanitizeHttpUrl('http://arxiv.org/abs/2601.00001')).toBe('http://arxiv.org/abs/2601.00001');
+    expect(sanitizeHttpUrl('http://arxiv.org/abs/2601.00001')).toBe(
+      'http://arxiv.org/abs/2601.00001'
+    );
     expect(sanitizeHttpUrl('javascript:alert(1)')).toBeNull();
     expect(sanitizeHttpUrl('data:text/html,<h1>hi</h1>')).toBeNull();
     expect(sanitizeHttpUrl('not a url')).toBeNull();
@@ -13,10 +15,10 @@ describe('url utilities', () => {
 
   it('canonicalizes tracking params, hashes, sorted params, and trailing slashes consistently', () => {
     const a = canonicalizeUrl(
-      'https://Example.com/post/42/?utm_source=hn&utm_medium=web&b=2&id=9#section-1',
+      'https://Example.com/post/42/?utm_source=hn&utm_medium=web&b=2&id=9#section-1'
     );
     const b = canonicalizeUrl(
-      'https://example.com/post/42?id=9&ref=newsletter&fbclid=abc&gclid=xyz&mc_cid=1&mc_eid=2&b=2',
+      'https://example.com/post/42?id=9&ref=newsletter&fbclid=abc&gclid=xyz&mc_cid=1&mc_eid=2&b=2'
     );
     expect(a).toBe('https://example.com/post/42?b=2&id=9');
     expect(a).toBe(b);

@@ -86,8 +86,7 @@ function evaluateWithLookups(
     if (!phrase) continue;
 
     const compactPhrase = mergeKoreanModelSpacing(phrase);
-    const matchesPhrase =
-      haystack.includes(phrase) || compactHaystack.includes(compactPhrase);
+    const matchesPhrase = haystack.includes(phrase) || compactHaystack.includes(compactPhrase);
     if (!matchesPhrase) continue;
 
     const normTarget = rule.targetKeyword ? normalizeKeyword(rule.targetKeyword) : '';

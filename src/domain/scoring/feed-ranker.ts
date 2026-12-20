@@ -65,9 +65,7 @@ export function deduplicateArticles(articles: Article[]): Article[] {
       deduped[existingIndex] = {
         ...existing,
         summary:
-          article.summary.length > existing.summary.length
-            ? article.summary
-            : existing.summary,
+          article.summary.length > existing.summary.length ? article.summary : existing.summary,
         keywords: mergeKeywords(existing.keywords, article.keywords),
         originKeyword: existing.originKeyword ?? article.originKeyword,
       };
@@ -172,9 +170,7 @@ function interleaveColdStart(articles: RankedArticle[]): RankedArticle[] {
   }
 
   for (const bucket of buckets.values()) {
-    bucket.sort(
-      (a, b) => b.freshnessScore - a.freshnessScore || b.finalScore - a.finalScore
-    );
+    bucket.sort((a, b) => b.freshnessScore - a.freshnessScore || b.finalScore - a.finalScore);
   }
 
   const orderedSources = [
@@ -269,9 +265,7 @@ export function rankAndBlendArticles(
       }
     }
 
-    matchedEntries.sort(
-      (a, b) => b.score - a.score || a.keyword.localeCompare(b.keyword)
-    );
+    matchedEntries.sort((a, b) => b.score - a.score || a.keyword.localeCompare(b.keyword));
 
     const rawInterest = matchedEntries
       .slice(0, TOP_MATCHED_KEYWORDS_LIMIT)
@@ -288,8 +282,7 @@ export function rankAndBlendArticles(
     const interestScore = Math.max(0, rawInterest + negativePenalty);
     const freshnessScore = computeFreshnessScore(article.publishedAt, nowMs);
     const normOrigin = article.originKeyword ? normalizeKeyword(article.originKeyword) : '';
-    const dynamicBonus =
-      normOrigin && activeOriginSet.has(normOrigin) ? DYNAMIC_ORIGIN_BONUS : 0;
+    const dynamicBonus = normOrigin && activeOriginSet.has(normOrigin) ? DYNAMIC_ORIGIN_BONUS : 0;
 
     const finalScore =
       interestScore * INTEREST_WEIGHT + freshnessScore * FRESHNESS_WEIGHT + dynamicBonus;

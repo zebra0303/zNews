@@ -1,14 +1,6 @@
 'use client';
 
-import {
-  ArrowRight,
-  EyeOff,
-  Pin,
-  PinOff,
-  Plus,
-  RotateCcw,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowRight, EyeOff, Pin, PinOff, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { type FormEvent, type KeyboardEvent, useId, useMemo, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
@@ -158,7 +150,10 @@ export function InterestPanel({
         ) : (
           <ul className="space-y-2.5">
             {visibleKeywords.map((item) => {
-              const barPercent = Math.max(6, Math.min(100, Math.round((item.score / maxScore) * 100)));
+              const barPercent = Math.max(
+                6,
+                Math.min(100, Math.round((item.score / maxScore) * 100))
+              );
               const isDynamicActive = activeDynamicKeywords.has(item.keyword);
               const isFiltered = normalizedFilter === normalizeKeyword(item.keyword);
               const isPinned = item.status === 'pinned';
@@ -175,9 +170,7 @@ export function InterestPanel({
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        onSelectKeywordFilter(isFiltered ? null : item.displayLabel)
-                      }
+                      onClick={() => onSelectKeywordFilter(isFiltered ? null : item.displayLabel)}
                       className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                     >
                       <span className="truncate text-xs font-semibold text-stone-900 hover:text-indigo-700 dark:text-zinc-100 dark:hover:text-indigo-300">
@@ -204,9 +197,7 @@ export function InterestPanel({
                         type="button"
                         onClick={() => void onTogglePinKeyword(item.keyword, item.displayLabel)}
                         aria-label={
-                          isPinned
-                            ? `${item.displayLabel} 고정 해제`
-                            : `${item.displayLabel} 고정`
+                          isPinned ? `${item.displayLabel} 고정 해제` : `${item.displayLabel} 고정`
                         }
                         title={isPinned ? '고정 해제' : '상단 고정'}
                         className={`rounded p-1 transition-colors ${
@@ -311,8 +302,14 @@ export function InterestPanel({
           </Link>
         </div>
         <p className="text-xs tabular-nums text-stone-500 dark:text-zinc-400">
-          활성 제외 규칙 <strong className="font-semibold text-stone-800 dark:text-zinc-200">{exclusionRulesCount}개</strong> ·
-          숨긴 기사 <strong className="font-semibold text-stone-800 dark:text-zinc-200">{dismissedCount}건</strong>
+          활성 제외 규칙{' '}
+          <strong className="font-semibold text-stone-800 dark:text-zinc-200">
+            {exclusionRulesCount}개
+          </strong>{' '}
+          · 숨긴 기사{' '}
+          <strong className="font-semibold text-stone-800 dark:text-zinc-200">
+            {dismissedCount}건
+          </strong>
         </p>
 
         <button
@@ -320,7 +317,10 @@ export function InterestPanel({
           onClick={onReopenOnboarding}
           className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
         >
-          <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+          <Sparkles
+            className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300"
+            aria-hidden="true"
+          />
           초기 키워드 다시 설정
         </button>
 

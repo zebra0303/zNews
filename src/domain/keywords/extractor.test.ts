@@ -83,7 +83,8 @@ describe('extractKeywords', () => {
   it('preserves English versioned tech tokens and technical bigrams', () => {
     const kws = extractKeywords({
       title: 'OpenAI benchmarks GPT-5 against Llama-3.3 in Quantum Computing tasks',
-      summary: 'New C++ kernels and Node.js bindings accelerate neural network inference for GPT-5 and C#.',
+      summary:
+        'New C++ kernels and Node.js bindings accelerate neural network inference for GPT-5 and C#.',
       maxKeywords: 10,
     });
     const normalized = kws.map(normalizeKeyword);
@@ -118,7 +119,8 @@ describe('extractKeywords', () => {
   it('prioritizes title keywords over summary-only keywords', () => {
     const kws = extractKeywords({
       title: 'Riemann Hypothesis breakthrough',
-      summary: 'Mathematicians discuss prime gaps, zeta zeros, elliptic curves, modular forms, and topology.',
+      summary:
+        'Mathematicians discuss prime gaps, zeta zeros, elliptic curves, modular forms, and topology.',
       maxKeywords: 3,
     });
     const normalized = kws.map(normalizeKeyword);

@@ -142,10 +142,7 @@ export function AdminDashboard() {
     return new Set(specs.map((spec) => spec.keyword));
   }, [keywordScores, settings.maxDynamicKeywords, selectedLanguage]);
 
-  const mutedRules = useMemo(
-    () => rules.filter((rule) => rule.status === 'muted'),
-    [rules]
-  );
+  const mutedRules = useMemo(() => rules.filter((rule) => rule.status === 'muted'), [rules]);
 
   const hasTestInput = testTitle.trim().length > 0 || testSummary.trim().length > 0;
 
@@ -251,9 +248,7 @@ export function AdminDashboard() {
     const normTarget = trimmedTarget ? normalizeKeyword(trimmedTarget) : '';
 
     if (normTarget) {
-      const matched = keywordScores.find(
-        (item) => normalizeKeyword(item.keyword) === normTarget
-      );
+      const matched = keywordScores.find((item) => normalizeKeyword(item.keyword) === normTarget);
       await addExclusionRule({
         targetKeyword: normTarget,
         targetDisplayLabel: matched?.displayLabel ?? trimmedTarget,
@@ -381,10 +376,12 @@ export function AdminDashboard() {
                 Top 30 키워드 랭킹
               </h2>
               <p className="mt-0.5 text-xs text-stone-500 dark:text-zinc-400">
-                시간 감쇠 점수 상위 30개 키워드의 이름을 수정하거나, 점수 조정·고정·뮤트·영구 삭제할 수 있습니다.
+                시간 감쇠 점수 상위 30개 키워드의 이름을 수정하거나, 점수 조정·고정·뮤트·영구 삭제할
+                수 있습니다.
                 {selectedLanguage !== 'all' && (
                   <span className="ml-1 font-medium text-indigo-600 dark:text-indigo-300">
-                    (언어 필터: {selectedLanguage === 'ko' ? '한국어' : 'English'} 기준 동적 검색 표시)
+                    (언어 필터: {selectedLanguage === 'ko' ? '한국어' : 'English'} 기준 동적 검색
+                    표시)
                   </span>
                 )}
               </p>
@@ -423,7 +420,8 @@ export function AdminDashboard() {
             </div>
           ) : topKeywords.length === 0 ? (
             <div className="mt-4 rounded-xl border border-dashed border-stone-200 bg-stone-50 px-4 py-10 text-center text-xs leading-relaxed text-stone-500 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-400">
-              아직 등록된 관심 키워드가 없습니다. 위 입력창에서 키워드를 추가하거나 기사를 클릭해 보세요.
+              아직 등록된 관심 키워드가 없습니다. 위 입력창에서 키워드를 추가하거나 기사를 클릭해
+              보세요.
             </div>
           ) : (
             <>
@@ -689,7 +687,9 @@ export function AdminDashboard() {
               제외 필터 규칙
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-stone-500 dark:text-zinc-400">
-              특정 키워드와 함께 특정 문구가 포함된 기사(예: 키워드 &apos;애플&apos; + 제외 문구 &apos;주가&apos;) 또는 모든 기사에서 특정 문구(예: &apos;광고&apos;, &apos;협찬&apos;)를 자동으로 제외합니다.
+              특정 키워드와 함께 특정 문구가 포함된 기사(예: 키워드 &apos;애플&apos; + 제외 문구
+              &apos;주가&apos;) 또는 모든 기사에서 특정 문구(예: &apos;광고&apos;,
+              &apos;협찬&apos;)를 자동으로 제외합니다.
             </p>
           </div>
 
@@ -925,7 +925,8 @@ export function AdminDashboard() {
                   Score = Σ w · 0.5^(Δt / H)
                 </p>
                 <p className="mt-1 tabular-nums">
-                  누적 상호작용 <strong className="font-semibold">{events.length}건</strong> · 최대 동적 검색{' '}
+                  누적 상호작용 <strong className="font-semibold">{events.length}건</strong> · 최대
+                  동적 검색{' '}
                   <strong className="font-semibold">{settings.maxDynamicKeywords}개</strong>
                 </p>
               </div>

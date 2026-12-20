@@ -82,9 +82,7 @@ describe('article-filter', () => {
       summary: '오늘만 제공되는 혜택입니다.',
     });
     const ctx = makeContext({
-      exclusionRules: [
-        makeRule({ id: 'rule-ad', excludePhrase: '  광고  ' }),
-      ],
+      exclusionRules: [makeRule({ id: 'rule-ad', excludePhrase: '  광고  ' })],
     });
 
     expect(evaluateArticleExclusion(article, ctx)).toEqual({
@@ -97,9 +95,7 @@ describe('article-filter', () => {
   it('ignores exclusion rules with empty or whitespace-only excludePhrase', () => {
     const article = makeArticle({ title: 'Clean Article' });
     const ctx = makeContext({
-      exclusionRules: [
-        makeRule({ id: 'rule-empty', excludePhrase: '   ' }),
-      ],
+      exclusionRules: [makeRule({ id: 'rule-empty', excludePhrase: '   ' })],
     });
 
     expect(evaluateArticleExclusion(article, ctx)).toEqual({ excluded: false });
@@ -208,9 +204,7 @@ describe('article-filter', () => {
       keywords: ['crypto', 'blockchain'],
     });
     const ctx = makeContext({
-      negativeAffinities: new Map([
-        ['crypto', -1.5],
-      ]),
+      negativeAffinities: new Map([['crypto', -1.5]]),
     });
 
     expect(evaluateArticleExclusion(article, ctx)).toEqual({
@@ -248,12 +242,8 @@ describe('article-filter', () => {
       keywords: ['rust', 'crypto'],
     });
     const ctx = makeContext({
-      activeScores: [
-        makeScore({ keyword: 'rust', score: 2.0, status: 'pinned' }),
-      ],
-      negativeAffinities: new Map([
-        ['crypto', -3.0],
-      ]),
+      activeScores: [makeScore({ keyword: 'rust', score: 2.0, status: 'pinned' })],
+      negativeAffinities: new Map([['crypto', -3.0]]),
     });
 
     expect(evaluateArticleExclusion(article, ctx)).toEqual({ excluded: false });

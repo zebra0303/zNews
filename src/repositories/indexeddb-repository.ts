@@ -122,7 +122,9 @@ export class IndexedDBRepository implements NewsRepository {
   async getEvents(): Promise<InteractionEvent[]> {
     const db = await this.openDb();
     const tx = db.transaction(STORE_EVENTS, 'readonly');
-    return requestToPromise(tx.objectStore(STORE_EVENTS).getAll() as IDBRequest<InteractionEvent[]>);
+    return requestToPromise(
+      tx.objectStore(STORE_EVENTS).getAll() as IDBRequest<InteractionEvent[]>
+    );
   }
 
   async addEvent(event: InteractionEvent): Promise<void> {
@@ -186,7 +188,13 @@ export class IndexedDBRepository implements NewsRepository {
         return;
       }
       if (oldNorm === newNorm) {
-        const migrated = resolveRenamedKeywordRule(oldRule, undefined, oldNorm, newNorm, newTrimmed);
+        const migrated = resolveRenamedKeywordRule(
+          oldRule,
+          undefined,
+          oldNorm,
+          newNorm,
+          newTrimmed
+        );
         if (migrated) {
           rulesStore.put(migrated);
         }

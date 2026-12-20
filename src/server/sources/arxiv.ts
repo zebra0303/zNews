@@ -20,13 +20,15 @@ const ARXIV_SUMMARY_MAX_LEN = 320;
 const arxivCache = new TtlCache<Article[]>(20);
 
 function resolveArxivUrl(entry: Record<string, unknown>): string | null {
-  const links = asArray(entry.link as Record<string, unknown> | Record<string, unknown>[] | undefined);
+  const links = asArray(
+    entry.link as Record<string, unknown> | Record<string, unknown>[] | undefined
+  );
   const alternate = links.find(
     (link) =>
       link &&
       typeof link === 'object' &&
       (link['@_rel'] === 'alternate' || link['@_type'] === 'text/html') &&
-      typeof link['@_href'] === 'string',
+      typeof link['@_href'] === 'string'
   );
   if (alternate && typeof alternate['@_href'] === 'string') {
     const safe = sanitizeHttpUrl(alternate['@_href']);
@@ -49,10 +51,15 @@ function resolvePrimaryCategory(entry: Record<string, unknown>): string {
     return primaryNode['@_term'].trim();
   }
   const categories = asArray(
-    entry.category as Record<string, unknown> | Record<string, unknown>[] | undefined,
+    entry.category as Record<string, unknown> | Record<string, unknown>[] | undefined
   );
   for (const cat of categories) {
-    if (cat && typeof cat === 'object' && typeof cat['@_term'] === 'string' && cat['@_term'].trim()) {
+    if (
+      cat &&
+      typeof cat === 'object' &&
+      typeof cat['@_term'] === 'string' &&
+      cat['@_term'].trim()
+    ) {
       return cat['@_term'].trim();
     }
   }
@@ -79,16 +86,14 @@ export function parseArxivXml(xml: string): Article[] {
     if (!title) continue;
 
     const cleanSummary = stripHtmlAndDecode(extractTextNode(entry.summary));
-    const summary = cleanSummary
-      ? truncateText(cleanSummary, ARXIV_SUMMARY_MAX_LEN)
-      : title;
+    const summary = cleanSummary ? truncateText(cleanSummary, ARXIV_SUMMARY_MAX_LEN) : title;
 
     const primaryCat = resolvePrimaryCategory(entry);
     const category: ArticleCategory = primaryCat.startsWith('math.') ? 'math' : 'science';
     const sourceLabel = primaryCat ? `arXiv (${primaryCat})` : 'arXiv';
 
     const publishedAt = safeIsoDate(
-      extractTextNode(entry.published) || extractTextNode(entry.updated),
+      extractTextNode(entry.published) || extractTextNode(entry.updated)
     );
 
     articles.push({
@@ -118,7 +123,11 @@ export async function fetchArxivArticles(bypassCache = false): Promise<Article[]
     if (cached) return cached;
   }
 
-  const res = await fetchWithTimeout(ARXIV_FEED_URL, 7000, 'application/atom+xml, application/xml, text/xml');
+  const res = await fetchWithTimeout(
+    ARXIV_FEED_URL,
+    7000,
+    'application/atom+xml, application/xml, text/xml'
+  );
   if (!res.ok) {
     throw new Error(`arXiv feed failed with HTTP ${res.status}`);
   }

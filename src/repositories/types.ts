@@ -6,10 +6,7 @@ import type {
   KeywordRule,
   UserSettings,
 } from '../domain/types';
-import {
-  DEFAULT_HALF_LIFE_DAYS,
-  DEFAULT_MAX_DYNAMIC_KEYWORDS,
-} from '../domain/scoring/time-decay';
+import { DEFAULT_HALF_LIFE_DAYS, DEFAULT_MAX_DYNAMIC_KEYWORDS } from '../domain/scoring/time-decay';
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   halfLifeDays: DEFAULT_HALF_LIFE_DAYS,
