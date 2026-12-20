@@ -1,0 +1,126 @@
+export type ArticleLanguage = 'ko' | 'en';
+
+export type ArticleCategory = 'tech' | 'science' | 'math' | 'personalized';
+
+export type ArticleSource =
+  | 'hn'
+  | 'arxiv'
+  | 'quanta'
+  | 'google-news-ko'
+  | 'google-news-en';
+
+export interface Article {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  source: ArticleSource;
+  sourceLabel: string;
+  category: ArticleCategory;
+  language: ArticleLanguage;
+  publishedAt: string;
+  keywords: string[];
+  originKeyword?: string;
+}
+
+export type InteractionType = 'click' | 'bookmark' | 'like' | 'manual_boost' | 'dislike';
+
+export interface InteractionEvent {
+  id: string;
+  articleId: string;
+  keywords: string[];
+  weight: number;
+  type: InteractionType;
+  timestamp: number;
+}
+
+export type KeywordRuleStatus = 'pinned' | 'muted';
+
+export interface KeywordRule {
+  keyword: string;
+  displayLabel: string;
+  status: KeywordRuleStatus;
+  updatedAt: number;
+}
+
+export interface ExclusionRule {
+  id: string;
+  targetKeyword?: string;
+  targetDisplayLabel?: string;
+  excludePhrase: string;
+  createdAt: number;
+}
+
+export type ExclusionReason =
+  | 'dismissed'
+  | 'global_phrase'
+  | 'keyword_phrase'
+  | 'negative_interest';
+
+export interface BookmarkedArticle {
+  articleId: string;
+  article: Article;
+  bookmarkedAt: number;
+}
+
+export interface UserSettings {
+  halfLifeDays: number;
+  maxDynamicKeywords: number;
+  onboardingCompleted: boolean;
+}
+
+export interface KeywordScore {
+  keyword: string;
+  displayLabel: string;
+  score: number;
+  rawEventCount: number;
+  lastInteractedAt: number;
+  status?: KeywordRuleStatus;
+}
+
+export interface RankedArticle extends Article {
+  matchedKeywords: string[];
+  interestScore: number;
+  freshnessScore: number;
+  finalScore: number;
+}
+
+export interface DynamicQuerySpec {
+  keyword: string;
+  displayLabel: string;
+  lang: ArticleLanguage;
+  queryKey: string;
+}
+
+export interface SourceStatus {
+  ok: boolean;
+  count: number;
+  error?: string;
+}
+
+export interface DefaultFeedsResponse {
+  articles: Article[];
+  sourceStatuses: {
+    hn: SourceStatus;
+    arxiv: SourceStatus;
+    quanta: SourceStatus;
+    googleNewsKo: SourceStatus;
+  };
+  fetchedAt: string;
+}
+
+export interface SearchFeedsResponse {
+  query: string;
+  lang: ArticleLanguage;
+  articles: Article[];
+  fetchedAt: string;
+}
+
+export type FeedCategoryFilter =
+  | 'all'
+  | 'personalized'
+  | 'tech'
+  | 'science-math'
+  | 'bookmarks';
+
+export type FeedLanguageFilter = 'all' | 'ko' | 'en';
