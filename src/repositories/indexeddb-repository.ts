@@ -134,6 +134,25 @@ export class IndexedDBRepository implements NewsRepository {
     await transactionDone(tx);
   }
 
+  async updateEventKeywords(eventId: string, keywords: string[]): Promise<void> {
+    const cleaned = keywords.map((k) => k.trim()).filter((k) => k.length > 0);
+    if (cleaned.length === 0) return;
+
+    const db = await this.openDb();
+    const tx = db.transaction(STORE_EVENTS, 'readwrite');
+    const store = tx.objectStore(STORE_EVENTS);
+    const req = store.get(eventId) as IDBRequest<InteractionEvent | undefined>;
+
+    req.onsuccess = () => {
+      const existing = req.result;
+      if (existing) {
+        store.put({ ...existing, keywords: cleaned });
+      }
+    };
+
+    await transactionDone(tx);
+  }
+
   async removeEventsByArticleAndType(articleId: string, type: InteractionType): Promise<void> {
     const db = await this.openDb();
     const tx = db.transaction(STORE_EVENTS, 'readwrite');

@@ -1,8 +1,10 @@
 import { stripHtmlAndDecode } from '@/domain/keywords/normalizer';
 import type { Article } from '@/domain/types';
-import { sanitizeHttpUrl } from '@/domain/url';
+import { fetchSafeHtml, isEligiblePublicHtmlUrl, isPublicHttpUrl } from '@/server/safe-html-fetch';
 import { TtlCache } from '@/server/ttl-cache';
 import { decodeAttributeEntities, truncateText } from '@/server/xml-parser';
+
+export { isPublicHttpUrl };
 
 export interface OpenGraphMeta {
   imageUrl?: string;
@@ -25,97 +27,12 @@ const OG_CACHE_MAX_ENTRIES = 200;
 const OG_SUCCESS_TTL_MS = 15 * 60 * 1000;
 const OG_FAILURE_TTL_MS = 5 * 60 * 1000;
 
-const MAX_REDIRECT_HOPS = 4;
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const EXCLUDED_HOSTS = ['news.ycombinator.com', 'arxiv.org', 'news.google.com'];
 const META_TAG_RE = /<meta\b[^>]*>/gi;
 const ATTR_RE = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
 const HN_STATS_SUMMARY_RE = /^Hacker News · (\d+ points · \d+ comments)$/;
 
 const ogCache = new TtlCache<OpenGraphMeta>(OG_CACHE_MAX_ENTRIES);
-
-function isPrivateIpv4(host: string): boolean {
-  const match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!match) return false;
-
-  const octets = match.slice(1).map(Number);
-  if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return true;
-
-  const [a, b, c] = octets;
-  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 0 && c === 0) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
-  return false;
-}
-
-function isPrivateIpv6(host: string): boolean {
-  if (!host.includes(':')) return false;
-  if (host === '::' || host === '::1') return true;
-  if (/^f[cd][0-9a-f]{2}(:|$)/.test(host)) return true;
-  if (/^fe[89ab][0-9a-f](:|$)/.test(host)) return true;
-  if (/^64:ff9b:/.test(host)) return true;
-  if (/^ff[0-9a-f]{2}:/.test(host)) return true;
-  if (host.startsWith('::ffff:')) return true;
-  return false;
-}
-
-/**
- * Validates that a URL is a public http/https URL, blocking localhost, internal TLDs, and private IP ranges.
- */
-export function isPublicHttpUrl(rawUrl: string): boolean {
-  const safe = sanitizeHttpUrl(rawUrl);
-  if (!safe) return false;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(safe);
-  } catch {
-    return false;
-  }
-
-  const host = parsed.hostname
-    .toLowerCase()
-    .replace(/^\[|\]$/g, '')
-    .replace(/\.+$/, '');
-
-  if (!host) return false;
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal')
-  ) {
-    return false;
-  }
-  if (isPrivateIpv4(host) || isPrivateIpv6(host)) {
-    return false;
-  }
-  return true;
-}
-
-function isEligibleArticleUrl(rawUrl: string): boolean {
-  if (!isPublicHttpUrl(rawUrl)) return false;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-
-  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
-  if (EXCLUDED_HOSTS.some((excluded) => host === excluded || host.endsWith(`.${excluded}`))) {
-    return false;
-  }
-  if (parsed.pathname.toLowerCase().endsWith('.pdf')) {
-    return false;
-  }
-  return true;
-}
 
 function resolvePublicImageUrl(rawValue: string | undefined, baseUrl: string): string | undefined {
   if (!rawValue) return undefined;
@@ -194,114 +111,27 @@ export function parseOpenGraphMeta(html: string, baseUrl: string): OpenGraphMeta
   return meta;
 }
 
-async function readHeadHtml(response: Response, maxBytes: number): Promise<string> {
-  if (!response.body) {
-    const text = await response.text();
-    const encoder = new TextEncoder();
-    const bytes = encoder.encode(text);
-    const sliced = bytes.byteLength > maxBytes ? bytes.subarray(0, maxBytes) : bytes;
-    return new TextDecoder('utf-8', { fatal: false }).decode(sliced);
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: false });
-  let totalBytes = 0;
-  let html = '';
-
-  try {
-    while (totalBytes < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
-      const remaining = maxBytes - totalBytes;
-      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
-      totalBytes += slice.byteLength;
-      html += decoder.decode(slice, { stream: true });
-      if (html.toLowerCase().includes('</head>')) {
-        break;
-      }
-    }
-    html += decoder.decode();
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-
-  return html;
-}
-
 async function fetchOpenGraphMeta(url: string, timeoutMs: number): Promise<OpenGraphMeta> {
   const cached = ogCache.get(url);
   if (cached !== undefined) return cached;
 
-  const signal = AbortSignal.timeout(timeoutMs);
-  let currentUrl = url;
+  const fetched = await fetchSafeHtml({
+    url,
+    maxBytes: MAX_HTML_BYTES,
+    timeoutMs,
+    stopAtHeadEnd: true,
+    userAgent: 'zNews/1.0 (+https://localhost)',
+  });
 
-  try {
-    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
-      const res = await fetch(currentUrl, {
-        headers: {
-          'User-Agent': 'zNews/1.0 (+https://localhost)',
-          Accept: 'text/html, application/xhtml+xml;q=0.9',
-        },
-        redirect: 'manual',
-        signal,
-        cache: 'no-store',
-      });
-
-      if (REDIRECT_STATUSES.has(res.status)) {
-        await res.body?.cancel().catch(() => undefined);
-        const location = res.headers.get('location');
-        if (!location || hop === MAX_REDIRECT_HOPS) {
-          ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-          return {};
-        }
-
-        let nextUrl: string;
-        try {
-          nextUrl = new URL(location, currentUrl).toString();
-        } catch {
-          ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-          return {};
-        }
-
-        if (!isPublicHttpUrl(nextUrl)) {
-          ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-          return {};
-        }
-
-        currentUrl = nextUrl;
-        continue;
-      }
-
-      const effectiveUrl = res.url || currentUrl;
-      if (!isPublicHttpUrl(effectiveUrl) || !res.ok) {
-        await res.body?.cancel().catch(() => undefined);
-        ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-        return {};
-      }
-
-      const contentType = (res.headers.get('content-type') ?? '').trim().toLowerCase();
-      if (
-        !contentType.startsWith('text/html') &&
-        !contentType.startsWith('application/xhtml+xml')
-      ) {
-        await res.body?.cancel().catch(() => undefined);
-        ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-        return {};
-      }
-
-      const html = await readHeadHtml(res, MAX_HTML_BYTES);
-      const meta = parseOpenGraphMeta(html, effectiveUrl);
-      const ttl = meta.imageUrl || meta.description ? OG_SUCCESS_TTL_MS : OG_FAILURE_TTL_MS;
-      ogCache.set(url, meta, ttl);
-      return meta;
-    }
-
-    ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-    return {};
-  } catch {
+  if (!fetched) {
     ogCache.set(url, {}, OG_FAILURE_TTL_MS);
     return {};
   }
+
+  const meta = parseOpenGraphMeta(fetched.html, fetched.effectiveUrl);
+  const ttl = meta.imageUrl || meta.description ? OG_SUCCESS_TTL_MS : OG_FAILURE_TTL_MS;
+  ogCache.set(url, meta, ttl);
+  return meta;
 }
 
 function applyOpenGraphMeta(article: Article, meta: OpenGraphMeta): Article {
@@ -346,7 +176,7 @@ export async function enrichArticlesWithOpenGraph(
 
   for (let i = 0; i < articles.length && targetIndices.length < maxArticles; i += 1) {
     const article = articles[i];
-    if (!article.imageUrl && isEligibleArticleUrl(article.url)) {
+    if (!article.imageUrl && isEligiblePublicHtmlUrl(article.url, EXCLUDED_HOSTS)) {
       targetIndices.push(i);
     }
   }

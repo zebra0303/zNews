@@ -94,6 +94,19 @@ export function isKoreanPredicate(token: string): boolean {
   return KOREAN_PREDICATE_ENDING_REGEX.test(trimmed);
 }
 
+/**
+ * Returns true if a Korean token is non-topical noise (numeric counter, fraction,
+ * mimetic/onomatopoeic adverb, or conjugated verb/adjective predicate).
+ */
+export function isNoiseKoreanToken(token: string): boolean {
+  const trimmed = token.trim();
+  if (!trimmed) return true;
+  if (/^분의\s*\d+/.test(trimmed)) return true;
+  return (
+    isKoreanNumericCounter(trimmed) || isKoreanOnomatopoeia(trimmed) || isKoreanPredicate(trimmed)
+  );
+}
+
 function decodeCodePoint(codePoint: number): string {
   return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
     ? String.fromCodePoint(codePoint)

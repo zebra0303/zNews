@@ -8,9 +8,9 @@ import {
 } from './stopwords';
 import {
   containsHangul,
-  isKoreanNumericCounter,
   isKoreanOnomatopoeia,
   isKoreanPredicate,
+  isNoiseKoreanToken,
   normalizeKeyword,
   stripHeadlineTags,
   stripHtmlAndDecode,
@@ -69,10 +69,8 @@ const KOREAN_DOMAIN_PHRASE_PATTERNS = KOREAN_DOMAIN_PHRASES.map((phrase) => ({
 function isValidSingleToken(token: string, normalized: string): boolean {
   if (!normalized || normalized.length < 2) return false;
   if (/^\d+(?:\.\d+)*$/.test(normalized)) return false;
-  if (isKoreanNumericCounter(token) || isKoreanNumericCounter(normalized)) return false;
+  if (isNoiseKoreanToken(token) || isNoiseKoreanToken(normalized)) return false;
   if (containsHangul(normalized)) {
-    if (isKoreanOnomatopoeia(token) || isKoreanOnomatopoeia(normalized)) return false;
-    if (isKoreanPredicate(token) || isKoreanPredicate(normalized)) return false;
     return !KOREAN_STOPWORDS.has(normalized);
   }
   if (ENGLISH_STOPWORDS.has(normalized)) return false;
@@ -255,7 +253,7 @@ function collectFromSegment(
       isWithinSpans(match.index, match.index + raw.length, dialogueQuoteSpans);
 
     if (containsHangul(raw)) {
-      if (isKoreanNumericCounter(raw) || isKoreanPredicate(raw) || isKoreanOnomatopoeia(raw)) {
+      if (isNoiseKoreanToken(raw)) {
         continue;
       }
       const stripped = stripKoreanSuffix(raw);

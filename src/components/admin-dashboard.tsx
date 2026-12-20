@@ -67,6 +67,35 @@ function describeExclusionReason(
   return '필터 조건 일치';
 }
 
+function AdminStatCard({
+  label,
+  value,
+  unit,
+  icon,
+}: {
+  label: string;
+  value: string | number;
+  unit?: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
+      <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+        <span>{label}</span>
+        {icon}
+      </div>
+      <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
+        {value}
+        {unit && (
+          <span className="ml-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            {unit}
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
 export function AdminDashboard() {
   const router = useRouter();
 
@@ -323,66 +352,49 @@ export function AdminDashboard() {
 
       <main className="mx-auto max-w-[1380px] space-y-4 px-2.5 py-3.5 sm:space-y-5 sm:px-5 sm:py-5 lg:px-6">
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              <span>활성 키워드 수</span>
+          <AdminStatCard
+            label="활성 키워드 수"
+            value={keywordScores.length}
+            unit="개"
+            icon={
               <Hash
                 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400"
                 aria-hidden="true"
               />
-            </div>
-            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
-              {keywordScores.length}
-              <span className="ml-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                개
-              </span>
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              <span>등록된 제외 규칙 수</span>
+            }
+          />
+          <AdminStatCard
+            label="등록된 제외 규칙 수"
+            value={exclusionRules.length}
+            unit="개"
+            icon={
               <FilterX
                 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400"
                 aria-hidden="true"
               />
-            </div>
-            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
-              {exclusionRules.length}
-              <span className="ml-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                개
-              </span>
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              <span>숨긴 기사 수</span>
+            }
+          />
+          <AdminStatCard
+            label="숨긴 기사 수"
+            value={dismissedArticleIds.length}
+            unit="건"
+            icon={
               <EyeOff
                 className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
                 aria-hidden="true"
               />
-            </div>
-            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
-              {dismissedArticleIds.length}
-              <span className="ml-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                건
-              </span>
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-zinc-200/90 bg-white p-3 sm:p-3.5 dark:border-zinc-800/90 dark:bg-zinc-900/90">
-            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              <span>현재 반감기</span>
+            }
+          />
+          <AdminStatCard
+            label="현재 반감기"
+            value={`${settings.halfLifeDays}일`}
+            icon={
               <SlidersHorizontal
                 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
                 aria-hidden="true"
               />
-            </div>
-            <p className="mt-1 text-xl font-extrabold tracking-tight tabular-nums text-zinc-950 sm:text-2xl dark:text-white">
-              {settings.halfLifeDays}일
-            </p>
-          </div>
+            }
+          />
         </div>
 
         {/* Section A: Top 30 Keyword Management */}

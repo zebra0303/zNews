@@ -302,44 +302,147 @@ export function createNewsStore(deps: StoreDeps = {}) {
     };
   };
 
-  return create<NewsStoreState>((set, get) => ({
-    isHydrated: false,
-    events: [],
-    readArticleIds: [],
-    bookmarks: [],
-    rules: [],
-    exclusionRules: [],
-    dismissedArticleIds: [],
-    settings: { ...DEFAULT_USER_SETTINGS },
-    keywordScores: [],
-    negativeAffinities: {},
-    defaultArticles: [],
-    dynamicArticlesByKey: {},
-    sourceStatuses: null,
-    isLoadingDefault: false,
-    defaultError: null,
-    activeDynamicQueries: [],
-    selectedCategory: 'all',
-    selectedLanguage: 'all',
-    activeKeywordFilter: null,
-    showOnboardingOverride: false,
+  return create<NewsStoreState>((set, get) => {
+    const refineEventKeywordsInBackground = (article: Article, recordedEvent: InteractionEvent) => {
+      void (async () => {
+        try {
+          const res = await fetcher('/api/keywords/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              articleId: article.id,
+              title: article.title,
+              summary: article.summary,
+              url: article.url,
+              language: article.language,
+            }),
+          });
+          if (!res.ok) return;
+          const data = (await res.json()) as { keywords?: unknown };
+          if (!Array.isArray(data.keywords)) return;
+          const refined = data.keywords
+            .filter((k): k is string => typeof k === 'string')
+            .map((k) => k.trim())
+            .filter((k) => k.length > 0);
+          if (refined.length === 0) return;
 
-    hydrate() {
-      if (get().isHydrated) {
-        return Promise.resolve();
-      }
-      if (hydratePromise) {
+          const initialNorm = new Set(recordedEvent.keywords.map(normalizeKeyword));
+          const refinedNorm = new Set(refined.map(normalizeKeyword));
+          const isSame =
+            initialNorm.size === refinedNorm.size &&
+            Array.from(refinedNorm).every((k) => initialNorm.has(k));
+          if (isSame) return;
+
+          const updated = await enqueueMutation(async () => {
+            const targetExists = get().events.some((ev) => ev.id === recordedEvent.id);
+            if (!targetExists) return false;
+
+            const repo = await getRepo();
+            await repo.updateEventKeywords?.(recordedEvent.id, refined);
+
+            const updateTime = now();
+            set((state) => {
+              const events = state.events.map((ev) =>
+                ev.id === recordedEvent.id ? { ...ev, keywords: refined } : ev
+              );
+              const defaultArticles = state.defaultArticles.map((item) =>
+                item.id === article.id ? { ...item, keywords: refined } : item
+              );
+              const dynamicArticlesByKey: NewsStoreState['dynamicArticlesByKey'] = {};
+              for (const [key, entry] of Object.entries(state.dynamicArticlesByKey)) {
+                dynamicArticlesByKey[key] = {
+                  ...entry,
+                  articles: entry.articles.map((item) =>
+                    item.id === article.id ? { ...item, keywords: refined } : item
+                  ),
+                };
+              }
+              return {
+                events,
+                defaultArticles,
+                dynamicArticlesByKey,
+                ...computeAffinityState(events, state.rules, state.settings, updateTime),
+              };
+            });
+            return true;
+          });
+
+          if (updated) {
+            await get().syncDynamicFeeds(false);
+          }
+        } catch {
+          // Ignore background AI refinement errors; heuristic keywords remain persisted.
+        }
+      })();
+    };
+
+    return {
+      isHydrated: false,
+      events: [],
+      readArticleIds: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: null,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+
+      hydrate() {
+        if (get().isHydrated) {
+          return Promise.resolve();
+        }
+        if (hydratePromise) {
+          return hydratePromise;
+        }
+
+        hydratePromise = (async () => {
+          try {
+            await enqueueMutation(async () => {
+              const repo = await getRepo();
+              const snapshot = await loadSnapshotFromRepo(repo);
+
+              set({
+                isHydrated: true,
+                events: snapshot.events,
+                readArticleIds: snapshot.readArticleIds,
+                bookmarks: snapshot.bookmarks,
+                rules: snapshot.rules,
+                exclusionRules: snapshot.exclusionRules,
+                dismissedArticleIds: snapshot.dismissedArticleIds,
+                settings: snapshot.settings,
+                ...computeAffinityState(snapshot.events, snapshot.rules, snapshot.settings, now()),
+              });
+            });
+
+            await Promise.all([get().loadDefaultFeeds(false), get().syncDynamicFeeds(false)]);
+          } finally {
+            hydratePromise = null;
+          }
+        })();
+
         return hydratePromise;
-      }
+      },
 
-      hydratePromise = (async () => {
+      async syncFromServer() {
+        if (!get().isHydrated) {
+          return;
+        }
         try {
           await enqueueMutation(async () => {
             const repo = await getRepo();
             const snapshot = await loadSnapshotFromRepo(repo);
-
             set({
-              isHydrated: true,
               events: snapshot.events,
               readArticleIds: snapshot.readArticleIds,
               bookmarks: snapshot.bookmarks,
@@ -350,202 +453,441 @@ export function createNewsStore(deps: StoreDeps = {}) {
               ...computeAffinityState(snapshot.events, snapshot.rules, snapshot.settings, now()),
             });
           });
-
-          await Promise.all([get().loadDefaultFeeds(false), get().syncDynamicFeeds(false)]);
-        } finally {
-          hydratePromise = null;
+          await get().syncDynamicFeeds(false);
+        } catch {
+          // Ignore transient background sync errors (e.g., temporary offline).
         }
-      })();
+      },
 
-      return hydratePromise;
-    },
+      async loadDefaultFeeds(bypassCache = false) {
+        const requestId = latestDefaultRequestId + 1;
+        latestDefaultRequestId = requestId;
+        set({ isLoadingDefault: true, defaultError: null });
+        const url = bypassCache ? '/api/feeds/default?refresh=1' : '/api/feeds/default';
 
-    async syncFromServer() {
-      if (!get().isHydrated) {
-        return;
-      }
-      try {
-        await enqueueMutation(async () => {
-          const repo = await getRepo();
-          const snapshot = await loadSnapshotFromRepo(repo);
+        try {
+          const response = await fetcher(url);
+          if (!response.ok) {
+            throw new Error(`Failed to load default feeds (HTTP ${response.status})`);
+          }
+          const data = (await response.json()) as DefaultFeedsResponse;
+          if (requestId !== latestDefaultRequestId) {
+            return;
+          }
           set({
-            events: snapshot.events,
-            readArticleIds: snapshot.readArticleIds,
-            bookmarks: snapshot.bookmarks,
-            rules: snapshot.rules,
-            exclusionRules: snapshot.exclusionRules,
-            dismissedArticleIds: snapshot.dismissedArticleIds,
-            settings: snapshot.settings,
-            ...computeAffinityState(snapshot.events, snapshot.rules, snapshot.settings, now()),
+            defaultArticles: data.articles,
+            sourceStatuses: data.sourceStatuses,
+            isLoadingDefault: false,
+            defaultError: null,
           });
-        });
-        await get().syncDynamicFeeds(false);
-      } catch {
-        // Ignore transient background sync errors (e.g., temporary offline).
-      }
-    },
-
-    async loadDefaultFeeds(bypassCache = false) {
-      const requestId = latestDefaultRequestId + 1;
-      latestDefaultRequestId = requestId;
-      set({ isLoadingDefault: true, defaultError: null });
-      const url = bypassCache ? '/api/feeds/default?refresh=1' : '/api/feeds/default';
-
-      try {
-        const response = await fetcher(url);
-        if (!response.ok) {
-          throw new Error(`Failed to load default feeds (HTTP ${response.status})`);
+        } catch (error) {
+          if (requestId !== latestDefaultRequestId) {
+            return;
+          }
+          set({
+            isLoadingDefault: false,
+            defaultError: error instanceof Error ? error.message : 'Failed to load default feeds',
+          });
         }
-        const data = (await response.json()) as DefaultFeedsResponse;
-        if (requestId !== latestDefaultRequestId) {
+      },
+
+      async refreshAllFeeds() {
+        await Promise.all([get().loadDefaultFeeds(true), get().syncDynamicFeeds(true)]);
+      },
+
+      async syncDynamicFeeds(bypassCache = false) {
+        const { keywordScores, settings, selectedLanguage, dynamicArticlesByKey } = get();
+        const specs = selectDynamicQuerySpecs(
+          keywordScores,
+          settings.maxDynamicKeywords,
+          selectedLanguage
+        );
+        const currentTime = now();
+
+        const needed = specs.filter((spec) => {
+          if (hasCurrentInFlightQuery(spec.queryKey, spec.keyword)) {
+            return false;
+          }
+          if (bypassCache) {
+            return true;
+          }
+          const existing = dynamicArticlesByKey[spec.queryKey];
+          if (!existing) {
+            return true;
+          }
+          return currentTime - existing.fetchedAt >= DYNAMIC_CLIENT_TTL_MS;
+        });
+
+        if (needed.length === 0) {
           return;
         }
-        set({
-          defaultArticles: data.articles,
-          sourceStatuses: data.sourceStatuses,
-          isLoadingDefault: false,
-          defaultError: null,
+
+        const queue = needed.map((spec) => {
+          const token = Symbol(spec.queryKey);
+          const entry: InFlightDynamicEntry = {
+            token,
+            queryKey: spec.queryKey,
+            keyword: spec.keyword,
+            label: spec.displayLabel,
+            storeEpoch,
+            keyEpoch: keyEpochs.get(spec.keyword) ?? 0,
+          };
+          inFlightEntries.set(token, entry);
+          return { spec, entry };
         });
-      } catch (error) {
-        if (requestId !== latestDefaultRequestId) {
-          return;
-        }
-        set({
-          isLoadingDefault: false,
-          defaultError: error instanceof Error ? error.message : 'Failed to load default feeds',
-        });
-      }
-    },
+        set({ activeDynamicQueries: getActiveDynamicQueries() });
 
-    async refreshAllFeeds() {
-      await Promise.all([get().loadDefaultFeeds(true), get().syncDynamicFeeds(true)]);
-    },
+        let nextIndex = 0;
+        const workerCount = Math.min(MAX_DYNAMIC_CONCURRENCY, queue.length);
 
-    async syncDynamicFeeds(bypassCache = false) {
-      const { keywordScores, settings, selectedLanguage, dynamicArticlesByKey } = get();
-      const specs = selectDynamicQuerySpecs(
-        keywordScores,
-        settings.maxDynamicKeywords,
-        selectedLanguage
-      );
-      const currentTime = now();
+        const runWorker = async () => {
+          while (nextIndex < queue.length) {
+            const { spec, entry } = queue[nextIndex];
+            nextIndex += 1;
 
-      const needed = specs.filter((spec) => {
-        if (hasCurrentInFlightQuery(spec.queryKey, spec.keyword)) {
-          return false;
-        }
-        if (bypassCache) {
-          return true;
-        }
-        const existing = dynamicArticlesByKey[spec.queryKey];
-        if (!existing) {
-          return true;
-        }
-        return currentTime - existing.fetchedAt >= DYNAMIC_CLIENT_TTL_MS;
-      });
+            try {
+              if (!isEntryCurrent(entry)) {
+                continue;
+              }
+              const params = new URLSearchParams({
+                q: spec.displayLabel,
+                lang: spec.lang,
+              });
+              if (bypassCache) {
+                params.set('refresh', '1');
+              }
+              const response = await fetcher(`/api/feeds/search?${params.toString()}`);
+              if (!response.ok) {
+                continue;
+              }
+              const data = (await response.json()) as SearchFeedsResponse;
+              if (!isEntryCurrent(entry)) {
+                continue;
+              }
 
-      if (needed.length === 0) {
-        return;
-      }
+              const articles = data.articles.map((article) => ({
+                ...article,
+                originKeyword: article.originKeyword ?? spec.displayLabel,
+              }));
+              const fetchedAt = now();
 
-      const queue = needed.map((spec) => {
-        const token = Symbol(spec.queryKey);
-        const entry: InFlightDynamicEntry = {
-          token,
-          queryKey: spec.queryKey,
-          keyword: spec.keyword,
-          label: spec.displayLabel,
-          storeEpoch,
-          keyEpoch: keyEpochs.get(spec.keyword) ?? 0,
+              set((state) => ({
+                dynamicArticlesByKey: {
+                  ...state.dynamicArticlesByKey,
+                  [spec.queryKey]: { articles, fetchedAt },
+                },
+              }));
+            } catch {
+              // Preserve existing cached articles when an individual search request fails.
+            } finally {
+              inFlightEntries.delete(entry.token);
+              set({ activeDynamicQueries: getActiveDynamicQueries() });
+            }
+          }
         };
-        inFlightEntries.set(token, entry);
-        return { spec, entry };
-      });
-      set({ activeDynamicQueries: getActiveDynamicQueries() });
 
-      let nextIndex = 0;
-      const workerCount = Math.min(MAX_DYNAMIC_CONCURRENCY, queue.length);
+        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+      },
 
-      const runWorker = async () => {
-        while (nextIndex < queue.length) {
-          const { spec, entry } = queue[nextIndex];
-          nextIndex += 1;
+      async completeOnboarding(rawKeywords: string[]) {
+        const validKeywords: Array<{ normalized: string; displayLabel: string }> = [];
+        const seen = new Set<string>();
 
-          try {
-            if (!isEntryCurrent(entry)) {
-              continue;
-            }
-            const params = new URLSearchParams({
-              q: spec.displayLabel,
-              lang: spec.lang,
-            });
-            if (bypassCache) {
-              params.set('refresh', '1');
-            }
-            const response = await fetcher(`/api/feeds/search?${params.toString()}`);
-            if (!response.ok) {
-              continue;
-            }
-            const data = (await response.json()) as SearchFeedsResponse;
-            if (!isEntryCurrent(entry)) {
-              continue;
-            }
-
-            const articles = data.articles.map((article) => ({
-              ...article,
-              originKeyword: article.originKeyword ?? spec.displayLabel,
-            }));
-            const fetchedAt = now();
-
-            set((state) => ({
-              dynamicArticlesByKey: {
-                ...state.dynamicArticlesByKey,
-                [spec.queryKey]: { articles, fetchedAt },
-              },
-            }));
-          } catch {
-            // Preserve existing cached articles when an individual search request fails.
-          } finally {
-            inFlightEntries.delete(entry.token);
-            set({ activeDynamicQueries: getActiveDynamicQueries() });
+        for (const raw of rawKeywords) {
+          const displayLabel = raw.trim();
+          const normalized = normalizeKeyword(displayLabel);
+          if (normalized.length < 2 || seen.has(normalized)) {
+            continue;
+          }
+          seen.add(normalized);
+          validKeywords.push({ normalized, displayLabel });
+          if (validKeywords.length >= MAX_ONBOARDING_KEYWORDS) {
+            break;
           }
         }
-      };
 
-      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-    },
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          const timestamp = now();
+          const currentRules = get().rules;
+          const unmutedKeys = new Set<string>();
+          const addedEvents: InteractionEvent[] = [];
 
-    async completeOnboarding(rawKeywords: string[]) {
-      const validKeywords: Array<{ normalized: string; displayLabel: string }> = [];
-      const seen = new Set<string>();
+          for (const { normalized, displayLabel } of validKeywords) {
+            const existingRule = currentRules.find(
+              (rule) => normalizeKeyword(rule.keyword) === normalized
+            );
+            if (existingRule?.status === 'muted') {
+              await repo.deleteKeywordRule(normalized);
+              unmutedKeys.add(normalized);
+            }
 
-      for (const raw of rawKeywords) {
-        const displayLabel = raw.trim();
+            const event: InteractionEvent = {
+              id: createId('ev', timestamp),
+              articleId: `manual:${normalized}`,
+              keywords: [displayLabel],
+              weight: EVENT_WEIGHTS.manual_boost,
+              type: 'manual_boost',
+              timestamp,
+            };
+            await repo.addEvent(event);
+            addedEvents.push(event);
+          }
+
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            onboardingCompleted: true,
+          };
+          await repo.saveSettings(nextSettings);
+
+          set((state) => {
+            const events =
+              addedEvents.length > 0 ? [...state.events, ...addedEvents] : state.events;
+            const rules =
+              unmutedKeys.size > 0
+                ? state.rules.filter((rule) => !unmutedKeys.has(normalizeKeyword(rule.keyword)))
+                : state.rules;
+            return {
+              events,
+              rules,
+              settings: nextSettings,
+              showOnboardingOverride: false,
+              ...computeAffinityState(events, rules, nextSettings, timestamp),
+            };
+          });
+        });
+
+        await get().syncDynamicFeeds(false);
+      },
+
+      reopenOnboarding() {
+        set({ showOnboardingOverride: true });
+      },
+
+      closeOnboarding() {
+        set({ showOnboardingOverride: false });
+      },
+
+      async recordArticleClick(article: Article) {
+        const recordedEvent = await enqueueMutation(async () => {
+          const timestamp = now();
+          const hasRecentClick = get().events.some(
+            (event) =>
+              event.type === 'click' &&
+              event.articleId === article.id &&
+              timestamp - event.timestamp >= 0 &&
+              timestamp - event.timestamp < CLICK_DEDUP_WINDOW_MS
+          );
+          if (hasRecentClick) {
+            return null;
+          }
+
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: article.id,
+            keywords: resolveArticleKeywords(article),
+            weight: EVENT_WEIGHTS.click,
+            type: 'click',
+            timestamp,
+          };
+
+          const repo = await getRepo();
+          await repo.addEvent(event);
+
+          set((state) => {
+            const events = [...state.events, event];
+            const readArticleIds = state.readArticleIds.includes(article.id)
+              ? state.readArticleIds
+              : [article.id, ...state.readArticleIds];
+            return {
+              events,
+              readArticleIds,
+              ...computeAffinityState(events, state.rules, state.settings, timestamp),
+            };
+          });
+          return event;
+        });
+
+        if (recordedEvent) {
+          refineEventKeywordsInBackground(article, recordedEvent);
+          await get().syncDynamicFeeds(false);
+        }
+      },
+
+      async toggleLike(article: Article) {
+        const recordedEvent = await enqueueMutation(async () => {
+          const currentlyLiked = get().events.some(
+            (event) => event.articleId === article.id && event.type === 'like'
+          );
+          const repo = await getRepo();
+          const timestamp = now();
+
+          if (currentlyLiked) {
+            await repo.removeEventsByArticleAndType(article.id, 'like');
+            set((state) => {
+              const events = state.events.filter(
+                (event) => !(event.articleId === article.id && event.type === 'like')
+              );
+              return {
+                events,
+                ...computeAffinityState(events, state.rules, state.settings, timestamp),
+              };
+            });
+            return null;
+          }
+
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: article.id,
+            keywords: resolveArticleKeywords(article),
+            weight: EVENT_WEIGHTS.like,
+            type: 'like',
+            timestamp,
+          };
+          await repo.addEvent(event);
+
+          set((state) => {
+            const events = [...state.events, event];
+            return {
+              events,
+              ...computeAffinityState(events, state.rules, state.settings, timestamp),
+            };
+          });
+          return event;
+        });
+
+        if (recordedEvent) {
+          refineEventKeywordsInBackground(article, recordedEvent);
+          await get().syncDynamicFeeds(false);
+        }
+      },
+
+      async toggleBookmark(article: Article) {
+        const recordedEvent = await enqueueMutation(async () => {
+          const currentlyBookmarked = get().bookmarks.some(
+            (bookmark) => bookmark.articleId === article.id
+          );
+          const repo = await getRepo();
+          const timestamp = now();
+
+          if (currentlyBookmarked) {
+            await Promise.all([
+              repo.removeBookmark(article.id),
+              repo.removeEventsByArticleAndType(article.id, 'bookmark'),
+            ]);
+            set((state) => {
+              const bookmarks = state.bookmarks.filter((item) => item.articleId !== article.id);
+              const events = state.events.filter(
+                (event) => !(event.articleId === article.id && event.type === 'bookmark')
+              );
+              return {
+                bookmarks,
+                events,
+                ...computeAffinityState(events, state.rules, state.settings, timestamp),
+              };
+            });
+            return null;
+          }
+
+          const bookmark: BookmarkedArticle = {
+            articleId: article.id,
+            article: {
+              ...article,
+              keywords: [...article.keywords],
+            },
+            bookmarkedAt: timestamp,
+          };
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: article.id,
+            keywords: resolveArticleKeywords(article),
+            weight: EVENT_WEIGHTS.bookmark,
+            type: 'bookmark',
+            timestamp,
+          };
+
+          await Promise.all([repo.saveBookmark(bookmark), repo.addEvent(event)]);
+
+          set((state) => {
+            const bookmarks = [
+              bookmark,
+              ...state.bookmarks.filter((item) => item.articleId !== article.id),
+            ].sort((a, b) => b.bookmarkedAt - a.bookmarkedAt);
+            const events = [...state.events, event];
+            return {
+              bookmarks,
+              events,
+              ...computeAffinityState(events, state.rules, state.settings, timestamp),
+            };
+          });
+          return event;
+        });
+
+        if (recordedEvent) {
+          refineEventKeywordsInBackground(article, recordedEvent);
+          await get().syncDynamicFeeds(false);
+        }
+      },
+
+      async dismissArticle(article: Article, quickExclusion?: QuickExclusionInput) {
+        await enqueueMutation(async () => {
+          const timestamp = now();
+          const repo = await getRepo();
+          const rule = quickExclusion ? buildExclusionRule(quickExclusion, timestamp) : null;
+          const dislikeEvent: InteractionEvent | null = rule
+            ? null
+            : {
+                id: createId('ev', timestamp),
+                articleId: article.id,
+                keywords: resolveArticleKeywords(article),
+                weight: EVENT_WEIGHTS.dislike,
+                type: 'dislike',
+                timestamp,
+              };
+
+          const writes: Promise<void>[] = [repo.addDismissedArticleId(article.id)];
+          if (rule) {
+            writes.push(repo.addExclusionRule(rule));
+          }
+          if (dislikeEvent) {
+            writes.push(repo.addEvent(dislikeEvent));
+          }
+          await Promise.all(writes);
+
+          set((state) => {
+            const dismissedArticleIds = state.dismissedArticleIds.includes(article.id)
+              ? state.dismissedArticleIds
+              : [...state.dismissedArticleIds, article.id];
+            const events = dislikeEvent ? [...state.events, dislikeEvent] : state.events;
+            const exclusionRules = rule ? [rule, ...state.exclusionRules] : state.exclusionRules;
+            return {
+              dismissedArticleIds,
+              events,
+              exclusionRules,
+              ...(dislikeEvent
+                ? computeAffinityState(events, state.rules, state.settings, timestamp)
+                : {}),
+            };
+          });
+        });
+      },
+
+      async addManualKeyword(rawKeyword: string) {
+        const displayLabel = rawKeyword.trim();
         const normalized = normalizeKeyword(displayLabel);
-        if (normalized.length < 2 || seen.has(normalized)) {
-          continue;
+        if (normalized.length < 2) {
+          return;
         }
-        seen.add(normalized);
-        validKeywords.push({ normalized, displayLabel });
-        if (validKeywords.length >= MAX_ONBOARDING_KEYWORDS) {
-          break;
-        }
-      }
 
-      await enqueueMutation(async () => {
-        const repo = await getRepo();
-        const timestamp = now();
-        const currentRules = get().rules;
-        const unmutedKeys = new Set<string>();
-        const addedEvents: InteractionEvent[] = [];
-
-        for (const { normalized, displayLabel } of validKeywords) {
-          const existingRule = currentRules.find(
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          const timestamp = now();
+          const existingRule = get().rules.find(
             (rule) => normalizeKeyword(rule.keyword) === normalized
           );
-          if (existingRule?.status === 'muted') {
+          const shouldUnmute = existingRule?.status === 'muted';
+          if (shouldUnmute) {
             await repo.deleteKeywordRule(normalized);
-            unmutedKeys.add(normalized);
           }
 
           const event: InteractionEvent = {
@@ -557,769 +899,435 @@ export function createNewsStore(deps: StoreDeps = {}) {
             timestamp,
           };
           await repo.addEvent(event);
-          addedEvents.push(event);
-        }
 
-        const nextSettings: UserSettings = {
-          ...get().settings,
-          onboardingCompleted: true,
-        };
-        await repo.saveSettings(nextSettings);
-
-        set((state) => {
-          const events = addedEvents.length > 0 ? [...state.events, ...addedEvents] : state.events;
-          const rules =
-            unmutedKeys.size > 0
-              ? state.rules.filter((rule) => !unmutedKeys.has(normalizeKeyword(rule.keyword)))
+          set((state) => {
+            const rules = shouldUnmute
+              ? state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== normalized)
               : state.rules;
-          return {
-            events,
-            rules,
-            settings: nextSettings,
-            showOnboardingOverride: false,
-            ...computeAffinityState(events, rules, nextSettings, timestamp),
-          };
-        });
-      });
-
-      await get().syncDynamicFeeds(false);
-    },
-
-    reopenOnboarding() {
-      set({ showOnboardingOverride: true });
-    },
-
-    closeOnboarding() {
-      set({ showOnboardingOverride: false });
-    },
-
-    async recordArticleClick(article: Article) {
-      const recordedEvent = await enqueueMutation(async () => {
-        const timestamp = now();
-        const hasRecentClick = get().events.some(
-          (event) =>
-            event.type === 'click' &&
-            event.articleId === article.id &&
-            timestamp - event.timestamp >= 0 &&
-            timestamp - event.timestamp < CLICK_DEDUP_WINDOW_MS
-        );
-        if (hasRecentClick) {
-          return null;
-        }
-
-        const event: InteractionEvent = {
-          id: createId('ev', timestamp),
-          articleId: article.id,
-          keywords: resolveArticleKeywords(article),
-          weight: EVENT_WEIGHTS.click,
-          type: 'click',
-          timestamp,
-        };
-
-        const repo = await getRepo();
-        await repo.addEvent(event);
-
-        set((state) => {
-          const events = [...state.events, event];
-          const readArticleIds = state.readArticleIds.includes(article.id)
-            ? state.readArticleIds
-            : [article.id, ...state.readArticleIds];
-          return {
-            events,
-            readArticleIds,
-            ...computeAffinityState(events, state.rules, state.settings, timestamp),
-          };
-        });
-        return event;
-      });
-
-      if (recordedEvent) {
-        void (async () => {
-          try {
-            const res = await fetcher('/api/keywords/extract', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                articleId: article.id,
-                title: article.title,
-                summary: article.summary,
-                url: article.url,
-                language: article.language,
-              }),
-            });
-            if (!res.ok) return;
-            const data = (await res.json()) as { keywords?: unknown };
-            if (!Array.isArray(data.keywords)) return;
-            const refined = data.keywords
-              .filter((k): k is string => typeof k === 'string')
-              .map((k) => k.trim())
-              .filter((k) => k.length > 0);
-            if (refined.length === 0) return;
-
-            const initialNorm = new Set(recordedEvent.keywords.map(normalizeKeyword));
-            const refinedNorm = new Set(refined.map(normalizeKeyword));
-            const isSame =
-              initialNorm.size === refinedNorm.size &&
-              Array.from(refinedNorm).every((k) => initialNorm.has(k));
-            if (isSame) return;
-
-            const updated = await enqueueMutation(async () => {
-              const targetExists = get().events.some((ev) => ev.id === recordedEvent.id);
-              if (!targetExists) return false;
-
-              const repo = await getRepo();
-              await repo.updateEventKeywords?.(recordedEvent.id, refined);
-
-              const updateTime = now();
-              set((state) => {
-                const events = state.events.map((ev) =>
-                  ev.id === recordedEvent.id ? { ...ev, keywords: refined } : ev
-                );
-                const defaultArticles = state.defaultArticles.map((item) =>
-                  item.id === article.id ? { ...item, keywords: refined } : item
-                );
-                const dynamicArticlesByKey: NewsStoreState['dynamicArticlesByKey'] = {};
-                for (const [key, entry] of Object.entries(state.dynamicArticlesByKey)) {
-                  dynamicArticlesByKey[key] = {
-                    ...entry,
-                    articles: entry.articles.map((item) =>
-                      item.id === article.id ? { ...item, keywords: refined } : item
-                    ),
-                  };
-                }
-                return {
-                  events,
-                  defaultArticles,
-                  dynamicArticlesByKey,
-                  ...computeAffinityState(events, state.rules, state.settings, updateTime),
-                };
-              });
-              return true;
-            });
-
-            if (updated) {
-              await get().syncDynamicFeeds(false);
-            }
-          } catch {
-            // Ignore background AI refinement errors; heuristic keywords remain persisted.
-          }
-        })();
-
-        await get().syncDynamicFeeds(false);
-      }
-    },
-
-    async toggleLike(article: Article) {
-      const shouldSync = await enqueueMutation(async () => {
-        const currentlyLiked = get().events.some(
-          (event) => event.articleId === article.id && event.type === 'like'
-        );
-        const repo = await getRepo();
-        const timestamp = now();
-
-        if (currentlyLiked) {
-          await repo.removeEventsByArticleAndType(article.id, 'like');
-          set((state) => {
-            const events = state.events.filter(
-              (event) => !(event.articleId === article.id && event.type === 'like')
-            );
+            const events = [...state.events, event];
             return {
+              rules,
               events,
-              ...computeAffinityState(events, state.rules, state.settings, timestamp),
+              ...computeAffinityState(events, rules, state.settings, timestamp),
             };
           });
-          return false;
+        });
+
+        await get().syncDynamicFeeds(false);
+      },
+
+      async renameKeyword(oldKeyword: string, newDisplayLabel: string) {
+        const oldNorm = normalizeKeyword(oldKeyword);
+        const newTrimmed = newDisplayLabel.trim();
+        const newNorm = normalizeKeyword(newTrimmed);
+        if (!oldNorm || !newNorm) {
+          return;
         }
 
-        const event: InteractionEvent = {
-          id: createId('ev', timestamp),
-          articleId: article.id,
-          keywords: resolveArticleKeywords(article),
-          weight: EVENT_WEIGHTS.like,
-          type: 'like',
-          timestamp,
-        };
-        await repo.addEvent(event);
-
-        set((state) => {
-          const events = [...state.events, event];
-          return {
-            events,
-            ...computeAffinityState(events, state.rules, state.settings, timestamp),
-          };
-        });
-        return true;
-      });
-
-      if (shouldSync) {
-        await get().syncDynamicFeeds(false);
-      }
-    },
-
-    async toggleBookmark(article: Article) {
-      const shouldSync = await enqueueMutation(async () => {
-        const currentlyBookmarked = get().bookmarks.some(
-          (bookmark) => bookmark.articleId === article.id
-        );
-        const repo = await getRepo();
-        const timestamp = now();
-
-        if (currentlyBookmarked) {
-          await Promise.all([
-            repo.removeBookmark(article.id),
-            repo.removeEventsByArticleAndType(article.id, 'bookmark'),
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          await repo.renameKeyword(oldKeyword, newTrimmed);
+          const [events, rules, exclusionRules] = await Promise.all([
+            repo.getEvents(),
+            repo.getKeywordRules(),
+            repo.getExclusionRules(),
           ]);
+
+          if (oldNorm !== newNorm) {
+            keyEpochs.set(oldNorm, (keyEpochs.get(oldNorm) ?? 0) + 1);
+          }
+
           set((state) => {
-            const bookmarks = state.bookmarks.filter((item) => item.articleId !== article.id);
-            const events = state.events.filter(
-              (event) => !(event.articleId === article.id && event.type === 'bookmark')
+            const activeKeywordFilter =
+              state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === oldNorm
+                ? newNorm
+                : state.activeKeywordFilter;
+            const dynamicArticlesByKey =
+              oldNorm !== newNorm
+                ? pruneDynamicCacheForKeyword(state.dynamicArticlesByKey, oldNorm)
+                : state.dynamicArticlesByKey;
+            return {
+              events,
+              rules,
+              exclusionRules,
+              activeKeywordFilter,
+              dynamicArticlesByKey,
+              activeDynamicQueries: getActiveDynamicQueries(),
+              ...computeAffinityState(events, rules, state.settings, now()),
+            };
+          });
+        });
+
+        await get().syncDynamicFeeds(false);
+      },
+
+      async deleteKeyword(keyword: string) {
+        const norm = normalizeKeyword(keyword);
+        if (!norm) {
+          return;
+        }
+
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          await repo.deleteKeyword(keyword);
+          const [events, rules] = await Promise.all([repo.getEvents(), repo.getKeywordRules()]);
+
+          keyEpochs.set(norm, (keyEpochs.get(norm) ?? 0) + 1);
+
+          set((state) => {
+            const activeKeywordFilter =
+              state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
+                ? null
+                : state.activeKeywordFilter;
+            const dynamicArticlesByKey = pruneDynamicCacheForKeyword(
+              state.dynamicArticlesByKey,
+              norm
             );
             return {
-              bookmarks,
+              events,
+              rules,
+              activeKeywordFilter,
+              dynamicArticlesByKey,
+              activeDynamicQueries: getActiveDynamicQueries(),
+              ...computeAffinityState(events, rules, state.settings, now()),
+            };
+          });
+        });
+
+        await get().syncDynamicFeeds(false);
+      },
+
+      async adjustKeywordBoost(keyword: string, displayLabel: string, weightDelta: number) {
+        const norm = normalizeKeyword(keyword);
+        if (!norm || !Number.isFinite(weightDelta) || weightDelta === 0) {
+          return;
+        }
+
+        await enqueueMutation(async () => {
+          const trimmedLabel = displayLabel.trim() || keyword.trim() || norm;
+          const timestamp = now();
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: `admin-adjust:${norm}:${timestamp}`,
+            keywords: [trimmedLabel],
+            weight: weightDelta,
+            type: weightDelta >= 0 ? 'manual_boost' : 'dislike',
+            timestamp,
+          };
+
+          const repo = await getRepo();
+          await repo.addEvent(event);
+
+          set((state) => {
+            const events = [...state.events, event];
+            return {
               events,
               ...computeAffinityState(events, state.rules, state.settings, timestamp),
             };
           });
-          return false;
-        }
-
-        const bookmark: BookmarkedArticle = {
-          articleId: article.id,
-          article: {
-            ...article,
-            keywords: [...article.keywords],
-          },
-          bookmarkedAt: timestamp,
-        };
-        const event: InteractionEvent = {
-          id: createId('ev', timestamp),
-          articleId: article.id,
-          keywords: resolveArticleKeywords(article),
-          weight: EVENT_WEIGHTS.bookmark,
-          type: 'bookmark',
-          timestamp,
-        };
-
-        await Promise.all([repo.saveBookmark(bookmark), repo.addEvent(event)]);
-
-        set((state) => {
-          const bookmarks = [
-            bookmark,
-            ...state.bookmarks.filter((item) => item.articleId !== article.id),
-          ].sort((a, b) => b.bookmarkedAt - a.bookmarkedAt);
-          const events = [...state.events, event];
-          return {
-            bookmarks,
-            events,
-            ...computeAffinityState(events, state.rules, state.settings, timestamp),
-          };
         });
-        return true;
-      });
 
-      if (shouldSync) {
         await get().syncDynamicFeeds(false);
-      }
-    },
+      },
 
-    async dismissArticle(article: Article, quickExclusion?: QuickExclusionInput) {
-      await enqueueMutation(async () => {
-        const timestamp = now();
-        const repo = await getRepo();
-        const rule = quickExclusion ? buildExclusionRule(quickExclusion, timestamp) : null;
-        const dislikeEvent: InteractionEvent | null = rule
-          ? null
-          : {
-              id: createId('ev', timestamp),
-              articleId: article.id,
-              keywords: resolveArticleKeywords(article),
-              weight: EVENT_WEIGHTS.dislike,
-              type: 'dislike',
-              timestamp,
-            };
-
-        const writes: Promise<void>[] = [repo.addDismissedArticleId(article.id)];
-        if (rule) {
-          writes.push(repo.addExclusionRule(rule));
-        }
-        if (dislikeEvent) {
-          writes.push(repo.addEvent(dislikeEvent));
-        }
-        await Promise.all(writes);
-
-        set((state) => {
-          const dismissedArticleIds = state.dismissedArticleIds.includes(article.id)
-            ? state.dismissedArticleIds
-            : [...state.dismissedArticleIds, article.id];
-          const events = dislikeEvent ? [...state.events, dislikeEvent] : state.events;
-          const exclusionRules = rule ? [rule, ...state.exclusionRules] : state.exclusionRules;
-          return {
-            dismissedArticleIds,
-            events,
-            exclusionRules,
-            ...(dislikeEvent
-              ? computeAffinityState(events, state.rules, state.settings, timestamp)
-              : {}),
-          };
-        });
-      });
-    },
-
-    async addManualKeyword(rawKeyword: string) {
-      const displayLabel = rawKeyword.trim();
-      const normalized = normalizeKeyword(displayLabel);
-      if (normalized.length < 2) {
-        return;
-      }
-
-      await enqueueMutation(async () => {
-        const repo = await getRepo();
-        const timestamp = now();
-        const existingRule = get().rules.find(
-          (rule) => normalizeKeyword(rule.keyword) === normalized
-        );
-        const shouldUnmute = existingRule?.status === 'muted';
-        if (shouldUnmute) {
-          await repo.deleteKeywordRule(normalized);
+      async togglePinKeyword(keyword: string, displayLabel: string) {
+        const norm = normalizeKeyword(keyword);
+        if (!norm) {
+          return;
         }
 
-        const event: InteractionEvent = {
-          id: createId('ev', timestamp),
-          articleId: `manual:${normalized}`,
-          keywords: [displayLabel],
-          weight: EVENT_WEIGHTS.manual_boost,
-          type: 'manual_boost',
-          timestamp,
-        };
-        await repo.addEvent(event);
+        const shouldSync = await enqueueMutation(async () => {
+          const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
+          const repo = await getRepo();
+          const timestamp = now();
 
-        set((state) => {
-          const rules = shouldUnmute
-            ? state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== normalized)
-            : state.rules;
-          const events = [...state.events, event];
-          return {
-            rules,
-            events,
-            ...computeAffinityState(events, rules, state.settings, timestamp),
+          if (existing?.status === 'pinned') {
+            await repo.deleteKeywordRule(norm);
+            set((state) => {
+              const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
+              return {
+                rules,
+                ...computeAffinityState(state.events, rules, state.settings, timestamp),
+              };
+            });
+            return false;
+          }
+
+          const rule: KeywordRule = {
+            keyword: norm,
+            displayLabel: displayLabel.trim() || existing?.displayLabel || norm,
+            status: 'pinned',
+            updatedAt: timestamp,
           };
-        });
-      });
+          await repo.upsertKeywordRule(rule);
 
-      await get().syncDynamicFeeds(false);
-    },
-
-    async renameKeyword(oldKeyword: string, newDisplayLabel: string) {
-      const oldNorm = normalizeKeyword(oldKeyword);
-      const newTrimmed = newDisplayLabel.trim();
-      const newNorm = normalizeKeyword(newTrimmed);
-      if (!oldNorm || !newNorm) {
-        return;
-      }
-
-      await enqueueMutation(async () => {
-        const repo = await getRepo();
-        await repo.renameKeyword(oldKeyword, newTrimmed);
-        const [events, rules, exclusionRules] = await Promise.all([
-          repo.getEvents(),
-          repo.getKeywordRules(),
-          repo.getExclusionRules(),
-        ]);
-
-        if (oldNorm !== newNorm) {
-          keyEpochs.set(oldNorm, (keyEpochs.get(oldNorm) ?? 0) + 1);
-        }
-
-        set((state) => {
-          const activeKeywordFilter =
-            state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === oldNorm
-              ? newNorm
-              : state.activeKeywordFilter;
-          const dynamicArticlesByKey =
-            oldNorm !== newNorm
-              ? pruneDynamicCacheForKeyword(state.dynamicArticlesByKey, oldNorm)
-              : state.dynamicArticlesByKey;
-          return {
-            events,
-            rules,
-            exclusionRules,
-            activeKeywordFilter,
-            dynamicArticlesByKey,
-            activeDynamicQueries: getActiveDynamicQueries(),
-            ...computeAffinityState(events, rules, state.settings, now()),
-          };
-        });
-      });
-
-      await get().syncDynamicFeeds(false);
-    },
-
-    async deleteKeyword(keyword: string) {
-      const norm = normalizeKeyword(keyword);
-      if (!norm) {
-        return;
-      }
-
-      await enqueueMutation(async () => {
-        const repo = await getRepo();
-        await repo.deleteKeyword(keyword);
-        const [events, rules] = await Promise.all([repo.getEvents(), repo.getKeywordRules()]);
-
-        keyEpochs.set(norm, (keyEpochs.get(norm) ?? 0) + 1);
-
-        set((state) => {
-          const activeKeywordFilter =
-            state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
-              ? null
-              : state.activeKeywordFilter;
-          const dynamicArticlesByKey = pruneDynamicCacheForKeyword(
-            state.dynamicArticlesByKey,
-            norm
-          );
-          return {
-            events,
-            rules,
-            activeKeywordFilter,
-            dynamicArticlesByKey,
-            activeDynamicQueries: getActiveDynamicQueries(),
-            ...computeAffinityState(events, rules, state.settings, now()),
-          };
-        });
-      });
-
-      await get().syncDynamicFeeds(false);
-    },
-
-    async adjustKeywordBoost(keyword: string, displayLabel: string, weightDelta: number) {
-      const norm = normalizeKeyword(keyword);
-      if (!norm || !Number.isFinite(weightDelta) || weightDelta === 0) {
-        return;
-      }
-
-      await enqueueMutation(async () => {
-        const trimmedLabel = displayLabel.trim() || keyword.trim() || norm;
-        const timestamp = now();
-        const event: InteractionEvent = {
-          id: createId('ev', timestamp),
-          articleId: `admin-adjust:${norm}:${timestamp}`,
-          keywords: [trimmedLabel],
-          weight: weightDelta,
-          type: weightDelta >= 0 ? 'manual_boost' : 'dislike',
-          timestamp,
-        };
-
-        const repo = await getRepo();
-        await repo.addEvent(event);
-
-        set((state) => {
-          const events = [...state.events, event];
-          return {
-            events,
-            ...computeAffinityState(events, state.rules, state.settings, timestamp),
-          };
-        });
-      });
-
-      await get().syncDynamicFeeds(false);
-    },
-
-    async togglePinKeyword(keyword: string, displayLabel: string) {
-      const norm = normalizeKeyword(keyword);
-      if (!norm) {
-        return;
-      }
-
-      const shouldSync = await enqueueMutation(async () => {
-        const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
-        const repo = await getRepo();
-        const timestamp = now();
-
-        if (existing?.status === 'pinned') {
-          await repo.deleteKeywordRule(norm);
           set((state) => {
-            const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
+            const rules = upsertRuleInList(state.rules, rule);
             return {
               rules,
               ...computeAffinityState(state.events, rules, state.settings, timestamp),
             };
           });
-          return false;
+          return true;
+        });
+
+        if (shouldSync) {
+          await get().syncDynamicFeeds(false);
         }
+      },
 
-        const rule: KeywordRule = {
-          keyword: norm,
-          displayLabel: displayLabel.trim() || existing?.displayLabel || norm,
-          status: 'pinned',
-          updatedAt: timestamp,
-        };
-        await repo.upsertKeywordRule(rule);
-
-        set((state) => {
-          const rules = upsertRuleInList(state.rules, rule);
-          return {
-            rules,
-            ...computeAffinityState(state.events, rules, state.settings, timestamp),
-          };
-        });
-        return true;
-      });
-
-      if (shouldSync) {
-        await get().syncDynamicFeeds(false);
-      }
-    },
-
-    async muteKeyword(keyword: string, displayLabel?: string) {
-      const norm = normalizeKeyword(keyword);
-      if (!norm) {
-        return;
-      }
-
-      await enqueueMutation(async () => {
-        const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
-        const timestamp = now();
-        const rule: KeywordRule = {
-          keyword: norm,
-          displayLabel: displayLabel?.trim() || existing?.displayLabel || keyword.trim() || norm,
-          status: 'muted',
-          updatedAt: timestamp,
-        };
-
-        const repo = await getRepo();
-        await repo.upsertKeywordRule(rule);
-
-        set((state) => {
-          const rules = upsertRuleInList(state.rules, rule);
-          const activeKeywordFilter =
-            state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
-              ? null
-              : state.activeKeywordFilter;
-          return {
-            rules,
-            activeKeywordFilter,
-            ...computeAffinityState(state.events, rules, state.settings, timestamp),
-          };
-        });
-      });
-    },
-
-    async unmuteKeyword(keyword: string) {
-      const norm = normalizeKeyword(keyword);
-      if (!norm) {
-        return;
-      }
-
-      const shouldSync = await enqueueMutation(async () => {
-        const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
-        if (!existing || existing.status !== 'muted') {
-          return false;
-        }
-
-        const repo = await getRepo();
-        await repo.deleteKeywordRule(norm);
-
-        set((state) => {
-          const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
-          return {
-            rules,
-            ...computeAffinityState(state.events, rules, state.settings, now()),
-          };
-        });
-        return true;
-      });
-
-      if (shouldSync) {
-        await get().syncDynamicFeeds(false);
-      }
-    },
-
-    async setHalfLifeDays(days: number) {
-      await enqueueMutation(async () => {
-        const halfLifeDays = clampHalfLifeDays(days);
-        const repo = await getRepo();
-        const nextSettings: UserSettings = {
-          ...get().settings,
-          halfLifeDays,
-        };
-        await repo.saveSettings(nextSettings);
-
-        set((state) => ({
-          settings: nextSettings,
-          ...computeAffinityState(state.events, state.rules, nextSettings, now()),
-        }));
-      });
-
-      await get().syncDynamicFeeds(false);
-    },
-
-    async resetHistory() {
-      await enqueueMutation(async () => {
-        const repo = await getRepo();
-        await repo.clearEvents();
-        storeEpoch += 1;
-
-        set((state) => ({
-          events: [],
-          readArticleIds: [],
-          dynamicArticlesByKey: {},
-          activeKeywordFilter: null,
-          activeDynamicQueries: getActiveDynamicQueries(),
-          ...computeAffinityState([], state.rules, state.settings, now()),
-        }));
-      });
-    },
-
-    async addExclusionRule(input: QuickExclusionInput) {
-      await enqueueMutation(async () => {
-        const rule = buildExclusionRule(input, now());
-        if (!rule) {
+      async muteKeyword(keyword: string, displayLabel?: string) {
+        const norm = normalizeKeyword(keyword);
+        if (!norm) {
           return;
         }
 
-        const repo = await getRepo();
-        await repo.addExclusionRule(rule);
+        await enqueueMutation(async () => {
+          const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
+          const timestamp = now();
+          const rule: KeywordRule = {
+            keyword: norm,
+            displayLabel: displayLabel?.trim() || existing?.displayLabel || keyword.trim() || norm,
+            status: 'muted',
+            updatedAt: timestamp,
+          };
 
-        set((state) => ({
-          exclusionRules: [rule, ...state.exclusionRules],
-        }));
-      });
-    },
+          const repo = await getRepo();
+          await repo.upsertKeywordRule(rule);
 
-    async deleteExclusionRule(id: string) {
-      await enqueueMutation(async () => {
-        const repo = await getRepo();
-        await repo.deleteExclusionRule(id);
+          set((state) => {
+            const rules = upsertRuleInList(state.rules, rule);
+            const activeKeywordFilter =
+              state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
+                ? null
+                : state.activeKeywordFilter;
+            return {
+              rules,
+              activeKeywordFilter,
+              ...computeAffinityState(state.events, rules, state.settings, timestamp),
+            };
+          });
+        });
+      },
 
-        set((state) => ({
-          exclusionRules: state.exclusionRules.filter((rule) => rule.id !== id),
-        }));
-      });
-    },
-
-    async clearDismissedArticles() {
-      await enqueueMutation(async () => {
-        const repo = await getRepo();
-        await repo.clearDismissedArticleIds();
-        set({ dismissedArticleIds: [] });
-      });
-    },
-
-    setSelectedCategory(category: FeedCategoryFilter) {
-      set({ selectedCategory: category });
-    },
-
-    setSelectedLanguage(language: FeedLanguageFilter) {
-      set({ selectedLanguage: language });
-      void get().syncDynamicFeeds(false);
-    },
-
-    setActiveKeywordFilter(keyword: string | null) {
-      const normalized = keyword ? normalizeKeyword(keyword) : '';
-      set({ activeKeywordFilter: normalized || null });
-    },
-
-    getTopKeywords(limit = 30) {
-      return get().keywordScores.slice(0, limit);
-    },
-
-    getVisibleArticles() {
-      const {
-        selectedCategory,
-        selectedLanguage,
-        activeKeywordFilter,
-        bookmarks,
-        defaultArticles,
-        dynamicArticlesByKey,
-        keywordScores,
-        settings,
-        exclusionRules,
-        dismissedArticleIds,
-        negativeAffinities,
-      } = get();
-
-      if (selectedCategory === 'bookmarks') {
-        return bookmarks
-          .map((bookmark): RankedArticle => ({
-            ...bookmark.article,
-            matchedKeywords: [],
-            interestScore: 0,
-            freshnessScore: 0,
-            finalScore: 0,
-          }))
-          .filter(
-            (article) =>
-              matchesLanguage(article, selectedLanguage) &&
-              matchesKeywordFilter(article, activeKeywordFilter)
-          );
-      }
-
-      const activeSpecs = selectDynamicQuerySpecs(
-        keywordScores,
-        settings.maxDynamicKeywords,
-        selectedLanguage
-      );
-      const activeOriginKeywords = new Set<string>(activeSpecs.map((spec) => spec.keyword));
-
-      const dynamicArticles: Article[] = [];
-      for (const spec of activeSpecs) {
-        const entry = dynamicArticlesByKey[spec.queryKey];
-        if (entry) {
-          dynamicArticles.push(...entry.articles);
+      async unmuteKeyword(keyword: string) {
+        const norm = normalizeKeyword(keyword);
+        if (!norm) {
+          return;
         }
-      }
 
-      const ranked = rankAndBlendArticles(
-        [...defaultArticles, ...dynamicArticles],
-        keywordScores,
-        activeOriginKeywords,
-        now(),
-        {
+        const shouldSync = await enqueueMutation(async () => {
+          const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
+          if (!existing || existing.status !== 'muted') {
+            return false;
+          }
+
+          const repo = await getRepo();
+          await repo.deleteKeywordRule(norm);
+
+          set((state) => {
+            const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
+            return {
+              rules,
+              ...computeAffinityState(state.events, rules, state.settings, now()),
+            };
+          });
+          return true;
+        });
+
+        if (shouldSync) {
+          await get().syncDynamicFeeds(false);
+        }
+      },
+
+      async setHalfLifeDays(days: number) {
+        await enqueueMutation(async () => {
+          const halfLifeDays = clampHalfLifeDays(days);
+          const repo = await getRepo();
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            halfLifeDays,
+          };
+          await repo.saveSettings(nextSettings);
+
+          set((state) => ({
+            settings: nextSettings,
+            ...computeAffinityState(state.events, state.rules, nextSettings, now()),
+          }));
+        });
+
+        await get().syncDynamicFeeds(false);
+      },
+
+      async resetHistory() {
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          await repo.clearEvents();
+          storeEpoch += 1;
+
+          set((state) => ({
+            events: [],
+            readArticleIds: [],
+            dynamicArticlesByKey: {},
+            activeKeywordFilter: null,
+            activeDynamicQueries: getActiveDynamicQueries(),
+            ...computeAffinityState([], state.rules, state.settings, now()),
+          }));
+        });
+      },
+
+      async addExclusionRule(input: QuickExclusionInput) {
+        await enqueueMutation(async () => {
+          const rule = buildExclusionRule(input, now());
+          if (!rule) {
+            return;
+          }
+
+          const repo = await getRepo();
+          await repo.addExclusionRule(rule);
+
+          set((state) => ({
+            exclusionRules: [rule, ...state.exclusionRules],
+          }));
+        });
+      },
+
+      async deleteExclusionRule(id: string) {
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          await repo.deleteExclusionRule(id);
+
+          set((state) => ({
+            exclusionRules: state.exclusionRules.filter((rule) => rule.id !== id),
+          }));
+        });
+      },
+
+      async clearDismissedArticles() {
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          await repo.clearDismissedArticleIds();
+          set({ dismissedArticleIds: [] });
+        });
+      },
+
+      setSelectedCategory(category: FeedCategoryFilter) {
+        set({ selectedCategory: category });
+      },
+
+      setSelectedLanguage(language: FeedLanguageFilter) {
+        set({ selectedLanguage: language });
+        void get().syncDynamicFeeds(false);
+      },
+
+      setActiveKeywordFilter(keyword: string | null) {
+        const normalized = keyword ? normalizeKeyword(keyword) : '';
+        set({ activeKeywordFilter: normalized || null });
+      },
+
+      getTopKeywords(limit = 30) {
+        return get().keywordScores.slice(0, limit);
+      },
+
+      getVisibleArticles() {
+        const {
+          selectedCategory,
+          selectedLanguage,
+          activeKeywordFilter,
+          bookmarks,
+          defaultArticles,
+          dynamicArticlesByKey,
+          keywordScores,
+          settings,
           exclusionRules,
-          dismissedArticleIds: new Set(dismissedArticleIds),
-          negativeAffinities: new Map(Object.entries(negativeAffinities)),
-          activeScores: keywordScores,
-        }
-      );
+          dismissedArticleIds,
+          negativeAffinities,
+        } = get();
 
-      return ranked.filter((article) => {
-        if (!matchesLanguage(article, selectedLanguage)) {
-          return false;
+        if (selectedCategory === 'bookmarks') {
+          return bookmarks
+            .map((bookmark): RankedArticle => ({
+              ...bookmark.article,
+              matchedKeywords: [],
+              interestScore: 0,
+              freshnessScore: 0,
+              finalScore: 0,
+            }))
+            .filter(
+              (article) =>
+                matchesLanguage(article, selectedLanguage) &&
+                matchesKeywordFilter(article, activeKeywordFilter)
+            );
         }
-        if (selectedCategory === 'personalized') {
-          const normOrigin = article.originKeyword ? normalizeKeyword(article.originKeyword) : '';
-          const hasActiveOrigin = Boolean(normOrigin && activeOriginKeywords.has(normOrigin));
-          if (article.interestScore <= 0 && !hasActiveOrigin) {
+
+        const activeSpecs = selectDynamicQuerySpecs(
+          keywordScores,
+          settings.maxDynamicKeywords,
+          selectedLanguage
+        );
+        const activeOriginKeywords = new Set<string>(activeSpecs.map((spec) => spec.keyword));
+
+        const dynamicArticles: Article[] = [];
+        for (const spec of activeSpecs) {
+          const entry = dynamicArticlesByKey[spec.queryKey];
+          if (entry) {
+            dynamicArticles.push(...entry.articles);
+          }
+        }
+
+        const ranked = rankAndBlendArticles(
+          [...defaultArticles, ...dynamicArticles],
+          keywordScores,
+          activeOriginKeywords,
+          now(),
+          {
+            exclusionRules,
+            dismissedArticleIds: new Set(dismissedArticleIds),
+            negativeAffinities: new Map(Object.entries(negativeAffinities)),
+            activeScores: keywordScores,
+          }
+        );
+
+        return ranked.filter((article) => {
+          if (!matchesLanguage(article, selectedLanguage)) {
             return false;
           }
-        } else if (selectedCategory === 'tech') {
-          if (article.category !== 'tech') {
-            return false;
+          if (selectedCategory === 'personalized') {
+            const normOrigin = article.originKeyword ? normalizeKeyword(article.originKeyword) : '';
+            const hasActiveOrigin = Boolean(normOrigin && activeOriginKeywords.has(normOrigin));
+            if (article.interestScore <= 0 && !hasActiveOrigin) {
+              return false;
+            }
+          } else if (selectedCategory === 'tech') {
+            if (article.category !== 'tech') {
+              return false;
+            }
+          } else if (selectedCategory === 'science-math') {
+            if (article.category !== 'science' && article.category !== 'math') {
+              return false;
+            }
           }
-        } else if (selectedCategory === 'science-math') {
-          if (article.category !== 'science' && article.category !== 'math') {
-            return false;
-          }
-        }
-        return matchesKeywordFilter(article, activeKeywordFilter);
-      });
-    },
+          return matchesKeywordFilter(article, activeKeywordFilter);
+        });
+      },
 
-    isArticleLiked(articleId: string) {
-      return get().events.some((event) => event.articleId === articleId && event.type === 'like');
-    },
+      isArticleLiked(articleId: string) {
+        return get().events.some((event) => event.articleId === articleId && event.type === 'like');
+      },
 
-    isArticleBookmarked(articleId: string) {
-      return get().bookmarks.some((bookmark) => bookmark.articleId === articleId);
-    },
+      isArticleBookmarked(articleId: string) {
+        return get().bookmarks.some((bookmark) => bookmark.articleId === articleId);
+      },
 
-    isArticleRead(articleId: string) {
-      const state = get();
-      return (
-        state.readArticleIds.includes(articleId) ||
-        state.events.some((event) => event.articleId === articleId && event.type === 'click')
-      );
-    },
-  }));
+      isArticleRead(articleId: string) {
+        const state = get();
+        return (
+          state.readArticleIds.includes(articleId) ||
+          state.events.some((event) => event.articleId === articleId && event.type === 'click')
+        );
+      },
+    };
+  });
 }
 
 export const useNewsStore = createNewsStore();
