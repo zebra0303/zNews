@@ -16,6 +16,7 @@ const eslintConfig = [
       '.superpowers/**',
       'next-env.d.ts',
       'docs/**',
+      'mobile/**',
     ],
   },
 ];

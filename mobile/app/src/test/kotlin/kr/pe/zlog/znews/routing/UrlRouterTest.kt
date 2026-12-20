@@ -1,0 +1,120 @@
+package kr.pe.zlog.znews.routing
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class UrlRouterTest {
+
+  @Test
+  fun `routes zNews origin URLs to stay inside zNews WebView`() {
+    assertEquals(
+      ZNewsRoute.KEEP_IN_ZNEWS,
+      UrlRouter.routeFromZNews("https://znews.zlog.pe.kr/"),
+    )
+    assertEquals(
+      ZNewsRoute.KEEP_IN_ZNEWS,
+      UrlRouter.routeFromZNews("https://znews.zlog.pe.kr/admin"),
+    )
+    assertEquals(
+      ZNewsRoute.KEEP_IN_ZNEWS,
+      UrlRouter.routeFromZNews("http://ZNEWS.ZLOG.PE.KR/?filter=ko"),
+    )
+  }
+
+  @Test
+  fun `routes external http and https article links to article viewer WebView`() {
+    assertEquals(
+      ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromZNews("https://www.quantamagazine.org/prime-proof/"),
+    )
+    assertEquals(
+      ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromZNews("http://arxiv.org/abs/2612.01234v1"),
+    )
+    assertEquals(
+      ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromZNews("https://news.google.com/rss/articles/CBMi123"),
+    )
+    // Subdomain spoofing or suffix match must NOT be treated as zNews origin
+    assertEquals(
+      ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromZNews("https://evil-znews.zlog.pe.kr/article"),
+    )
+  }
+
+  @Test
+  fun `routes external action schemes to system intent and blocks unsafe schemes`() {
+    assertEquals(ZNewsRoute.OPEN_EXTERNAL_INTENT, UrlRouter.routeFromZNews("mailto:hi@example.com"))
+    assertEquals(ZNewsRoute.OPEN_EXTERNAL_INTENT, UrlRouter.routeFromZNews("tel:+821012345678"))
+    assertEquals(
+      ArticleRoute.OPEN_EXTERNAL_INTENT,
+      UrlRouter.routeFromArticleViewer("intent://open#Intent;scheme=https;end"),
+    )
+
+    assertEquals(ZNewsRoute.BLOCK, UrlRouter.routeFromZNews("javascript:alert(1)"))
+    assertEquals(ZNewsRoute.BLOCK, UrlRouter.routeFromZNews("file:///etc/passwd"))
+    assertEquals(ZNewsRoute.BLOCK, UrlRouter.routeFromZNews("content://media/external/file/1"))
+    assertEquals(ZNewsRoute.BLOCK, UrlRouter.routeFromZNews("data:text/html,<h1>hi</h1>"))
+    assertEquals(ZNewsRoute.BLOCK, UrlRouter.routeFromZNews("   "))
+
+    assertEquals(ArticleRoute.BLOCK, UrlRouter.routeFromArticleViewer("javascript:void(0)"))
+    assertEquals(ArticleRoute.BLOCK, UrlRouter.routeFromArticleViewer("file:///sdcard/a.html"))
+  }
+
+  @Test
+  fun `keeps external http and https links inside article viewer WebView`() {
+    assertEquals(
+      ArticleRoute.KEEP_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromArticleViewer("https://www.theverge.com/story"),
+    )
+    assertEquals(
+      ArticleRoute.KEEP_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromArticleViewer("http://example.org/news"),
+    )
+  }
+
+  @Test
+  fun `extracts clean display host stripping www prefix`() {
+    assertEquals("quantamagazine.org", UrlRouter.extractDisplayHost("https://www.quantamagazine.org/a"))
+    assertEquals("arxiv.org", UrlRouter.extractDisplayHost("http://arxiv.org/abs/2612.01234"))
+    assertEquals("znews.zlog.pe.kr", UrlRouter.extractDisplayHost("https://znews.zlog.pe.kr/admin"))
+    assertEquals("", UrlRouter.extractDisplayHost(null))
+    assertEquals("", UrlRouter.extractDisplayHost("not a url"))
+  }
+
+  @Test
+  fun `resolves system back navigation across dual tabs`() {
+    assertEquals(
+      BackAction.GO_BACK_ARTICLE,
+      UrlRouter.resolveBackAction(
+        currentTab = AppTab.ARTICLE_VIEWER,
+        zNewsCanGoBack = true,
+        articleCanGoBack = true,
+      ),
+    )
+    assertEquals(
+      BackAction.SWITCH_TO_ZNEWS,
+      UrlRouter.resolveBackAction(
+        currentTab = AppTab.ARTICLE_VIEWER,
+        zNewsCanGoBack = false,
+        articleCanGoBack = false,
+      ),
+    )
+    assertEquals(
+      BackAction.GO_BACK_ZNEWS,
+      UrlRouter.resolveBackAction(
+        currentTab = AppTab.ZNEWS,
+        zNewsCanGoBack = true,
+        articleCanGoBack = true,
+      ),
+    )
+    assertEquals(
+      BackAction.EXIT_APP,
+      UrlRouter.resolveBackAction(
+        currentTab = AppTab.ZNEWS,
+        zNewsCanGoBack = false,
+        articleCanGoBack = true,
+      ),
+    )
+  }
+}

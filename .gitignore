@@ -8,3 +8,13 @@ coverage/
 *.tsbuildinfo
 next-env.d.ts
 .superpowers/
+data/
+mobile/.gradle/
+mobile/build/
+mobile/app/build/
+mobile/local.properties
+mobile/keystore.properties
+mobile/*.jks
+mobile/*.keystore
+mobile/app/*.jks
+mobile/app/*.keystore

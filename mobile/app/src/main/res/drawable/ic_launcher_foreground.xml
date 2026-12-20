@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp geometric 'z' on the left -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,44h21v5.5l-13.2,15.5h13.7v5.5h-21.8v-5.5l13.2,-15.5h-12.9z" />
+    <!-- Crisp geometric 'N' on the right -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M55,37h6.4l12.2,21.4v-21.4h6.4v33.5h-6.2l-12.4,-21.7v21.7h-6.4z" />
+</vector>
