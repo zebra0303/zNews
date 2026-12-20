@@ -181,7 +181,7 @@ export function ZNewsApp() {
           />
 
           <aside aria-label="관심사 및 설정" className="hidden lg:block">
-            <div className="sticky top-32">
+            <div className="sticky top-32 max-h-[calc(100dvh-9rem)] overflow-y-auto pr-1">
               <InterestPanel {...sharedPanelProps} />
             </div>
           </aside>

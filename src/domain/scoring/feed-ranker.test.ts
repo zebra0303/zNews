@@ -160,6 +160,24 @@ describe('rankAndBlendArticles', () => {
     expect(ranked[0].matchedKeywords).toEqual(['ai', 'rust', 'wasm', 'linux']);
   });
 
+  it('preserves mixed-case displayLabel in matchedKeywords instead of normalized keyword', () => {
+    const scores: KeywordScore[] = [
+      makeScore({ keyword: 'gpt-5', displayLabel: 'GPT-5', score: 2.0 }),
+    ];
+
+    const article = makeArticle({
+      id: 'gpt5-story',
+      url: 'https://example.com/gpt5',
+      title: 'OpenAI Releases GPT-5 Preview',
+      publishedAt: isoHoursAgo(0),
+      keywords: ['gpt-5'],
+    });
+
+    const ranked = rankAndBlendArticles([article], scores, new Set(), NOW);
+
+    expect(ranked[0].matchedKeywords).toEqual(['GPT-5']);
+  });
+
   it('uses fallback freshnessScore of 0.3 for invalid publishedAt', () => {
     const article = makeArticle({
       id: 'bad-date',

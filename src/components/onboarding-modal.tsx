@@ -347,7 +347,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
                     onClick={() => handleToggleSuggestion(keyword)}
                     className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                       active
-                        ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-400 dark:bg-indigo-500 dark:text-zinc-950'
+                        ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-400 dark:bg-indigo-600 dark:text-white'
                         : 'border-stone-200 bg-white text-stone-700 hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300 dark:hover:border-indigo-400/60 dark:hover:bg-zinc-800'
                     }`}
                   >
@@ -370,7 +370,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-500 dark:text-white dark:hover:bg-indigo-400"
+              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-600 dark:text-white dark:hover:bg-indigo-500"
             >
               {selectedKeywords.length > 0
                 ? `이 키워드로 시작하기 (${selectedKeywords.length}개)`

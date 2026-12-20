@@ -290,7 +290,7 @@ export function rankAndBlendArticles(
 
     return {
       ...article,
-      matchedKeywords: matchedEntries.map((entry) => entry.keyword),
+      matchedKeywords: matchedEntries.map((entry) => entry.displayLabel || entry.keyword),
       interestScore,
       freshnessScore,
       finalScore,
