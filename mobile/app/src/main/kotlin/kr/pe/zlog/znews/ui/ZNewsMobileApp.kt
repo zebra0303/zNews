@@ -73,7 +73,9 @@ fun ZNewsMobileApp(
   zNewsState: WebViewPageState,
   articleState: WebViewPageState,
   hasOpenedArticle: Boolean,
+  adBlockEnabled: Boolean,
   onSelectTab: (AppTab) -> Unit,
+  onToggleAdBlock: () -> Unit,
   onRetryZNews: () -> Unit,
   onRetryArticle: () -> Unit,
   onExitApp: () -> Unit,
@@ -119,6 +121,7 @@ fun ZNewsMobileApp(
           state = articleState,
           textZoom = articleTextZoom,
           isImmersive = isImmersiveArticle,
+          adBlockEnabled = adBlockEnabled,
           onNavigateBackOrFeed = {
             if (articleWebView.canGoBack()) {
               articleWebView.goBack()
@@ -133,6 +136,7 @@ fun ZNewsMobileApp(
           onZoomOut = { applyArticleZoom(articleTextZoom - 10) },
           onResetZoom = { applyArticleZoom(100) },
           onToggleImmersive = { isImmersiveArticle = !isImmersiveArticle },
+          onToggleAdBlock = onToggleAdBlock,
           onCopyUrl = {
             if (articleState.url.isNotBlank()) {
               val clipboard =

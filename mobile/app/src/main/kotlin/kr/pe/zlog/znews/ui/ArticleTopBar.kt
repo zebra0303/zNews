@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material3.DropdownMenu
@@ -54,6 +55,7 @@ fun ArticleTopBar(
   state: WebViewPageState,
   textZoom: Int,
   isImmersive: Boolean,
+  adBlockEnabled: Boolean,
   onNavigateBackOrFeed: () -> Unit,
   onForward: () -> Unit,
   onReload: () -> Unit,
@@ -61,6 +63,7 @@ fun ArticleTopBar(
   onZoomOut: () -> Unit,
   onResetZoom: () -> Unit,
   onToggleImmersive: () -> Unit,
+  onToggleAdBlock: () -> Unit,
   onCopyUrl: () -> Unit,
   onShare: () -> Unit,
   onOpenExternal: () -> Unit,
@@ -121,6 +124,19 @@ fun ArticleTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
+              if (adBlockEnabled && state.blockedAdCount > 0) {
+                Text(
+                  text = "광고 ${state.blockedAdCount} 차단",
+                  fontSize = 10.sp,
+                  lineHeight = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+              }
               if (textZoom != 100) {
                 Text(
                   text = "${textZoom}%",
@@ -235,6 +251,25 @@ fun ArticleTopBar(
                 },
               )
             }
+
+            DropdownMenuItem(
+              text = {
+                val statusLabel = if (adBlockEnabled) "켜짐" else "꺼짐"
+                Text("광고 차단 ($statusLabel)")
+              },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Rounded.Shield,
+                  contentDescription = null,
+                  tint = if (adBlockEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(18.dp),
+                )
+              },
+              onClick = {
+                menuExpanded = false
+                onToggleAdBlock()
+              },
+            )
 
             HorizontalDivider()
 

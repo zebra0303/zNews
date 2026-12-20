@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
   private var currentTab by mutableStateOf(AppTab.ZNEWS)
   private var hasOpenedArticle by mutableStateOf(false)
+  private var adBlockEnabled by mutableStateOf(true)
   private var zNewsState by mutableStateOf(WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL))
   private var articleState by mutableStateOf(WebViewPageState())
 
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
     articleWebView = WebViewFactory.createArticleWebView(
       context = this,
       onStateChanged = { nextState -> articleState = nextState },
+      isAdBlockEnabled = { adBlockEnabled },
     )
 
     zNewsWebView = WebViewFactory.createZNewsWebView(
@@ -61,7 +63,14 @@ class MainActivity : ComponentActivity() {
           zNewsState = zNewsState,
           articleState = articleState,
           hasOpenedArticle = hasOpenedArticle,
+          adBlockEnabled = adBlockEnabled,
           onSelectTab = { tab -> currentTab = tab },
+          onToggleAdBlock = {
+            adBlockEnabled = !adBlockEnabled
+            if (hasOpenedArticle && !articleWebView.url.isNullOrBlank()) {
+              articleWebView.reload()
+            }
+          },
           onRetryZNews = {
             if (zNewsWebView.url.isNullOrBlank()) {
               zNewsWebView.loadUrl(UrlRouter.ZNEWS_HOME_URL)

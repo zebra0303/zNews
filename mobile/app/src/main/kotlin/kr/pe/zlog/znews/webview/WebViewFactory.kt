@@ -13,9 +13,12 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicInteger
 import kr.pe.zlog.znews.routing.ArticleRoute
 import kr.pe.zlog.znews.routing.UrlRouter
 import kr.pe.zlog.znews.routing.ZNewsRoute
@@ -27,6 +30,7 @@ data class WebViewPageState(
   val isLoading: Boolean = false,
   val canGoBack: Boolean = false,
   val canGoForward: Boolean = false,
+  val blockedAdCount: Int = 0,
   val errorMessage: String? = null,
 )
 
@@ -66,6 +70,7 @@ object WebViewFactory {
   fun createArticleWebView(
     context: Context,
     onStateChanged: (WebViewPageState) -> Unit,
+    isAdBlockEnabled: () -> Boolean = { true },
   ): WebView {
     val webView = WebView(context)
     configureBaseSettings(webView, enableThirdPartyCookies = true)
@@ -76,6 +81,7 @@ object WebViewFactory {
       initialState = WebViewPageState(),
       fallbackErrorMessage = "기사를 불러올 수 없습니다.",
       onStateChanged = onStateChanged,
+      isAdBlockEnabled = isAdBlockEnabled,
       onOverrideUrl = { targetUrl ->
         when (UrlRouter.routeFromArticleViewer(targetUrl)) {
           ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> false
@@ -104,10 +110,12 @@ object WebViewFactory {
     initialState: WebViewPageState,
     fallbackErrorMessage: String,
     onStateChanged: (WebViewPageState) -> Unit,
+    isAdBlockEnabled: () -> Boolean = { false },
     onOverrideUrl: (String) -> Boolean,
     onPopupUrl: (String) -> Unit,
   ) {
     var state = initialState
+    val blockedCounter = AtomicInteger(0)
 
     fun publish(transform: (WebViewPageState) -> WebViewPageState) {
       state = transform(state).copy(
@@ -118,6 +126,22 @@ object WebViewFactory {
     }
 
     webView.webViewClient = object : WebViewClient() {
+      override fun shouldInterceptRequest(
+        view: WebView?,
+        request: WebResourceRequest?,
+      ): WebResourceResponse? {
+        if (!isAdBlockEnabled() || request == null || request.isForMainFrame) {
+          return super.shouldInterceptRequest(view, request)
+        }
+        val reqUrl = request.url?.toString().orEmpty()
+        if (AdBlockEngine.shouldBlockUrl(reqUrl)) {
+          val count = blockedCounter.incrementAndGet()
+          view?.post { publish { it.copy(blockedAdCount = count) } }
+          return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        }
+        return super.shouldInterceptRequest(view, request)
+      }
+
       override fun shouldOverrideUrlLoading(
         view: WebView?,
         request: WebResourceRequest?,
@@ -127,16 +151,21 @@ object WebViewFactory {
       }
 
       override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+        blockedCounter.set(0)
         publish {
           it.copy(
             url = url ?: it.url,
             isLoading = true,
+            blockedAdCount = 0,
             errorMessage = null,
           )
         }
       }
 
       override fun onPageFinished(view: WebView?, url: String?) {
+        if (isAdBlockEnabled()) {
+          view?.evaluateJavascript(AdBlockEngine.COSMETIC_CLEANUP_JS, null)
+        }
         publish {
           it.copy(
             url = url ?: it.url,
