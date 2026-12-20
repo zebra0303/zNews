@@ -9,8 +9,10 @@ import {
 import {
   containsHangul,
   isKoreanNumericCounter,
+  isKoreanOnomatopoeia,
   isKoreanPredicate,
   normalizeKeyword,
+  stripHeadlineTags,
   stripHtmlAndDecode,
   stripKoreanSuffix,
   stripPublisherSuffix,
@@ -41,6 +43,13 @@ const KOREAN_MODEL_COMPOUND_REGEX =
 const KOREAN_ENGLISH_COMPOUND_REGEX =
   /([가-힣]{2,6})\s+([A-Z]{2,6}\d?[A-Za-z]?)(?=$|[\s,.;:!?()[\]"'·…“”‘’가-힣])/g;
 
+// Korean noun + tech head noun compounds such as "구조 로봇", "탐사 드론", "고체 배터리", "양자 센서"
+const KOREAN_TECH_HEAD_COMPOUND_REGEX =
+  /([가-힣]{2,5})\s+(로봇|드론|센서|배터리|원자로|위성|망원경|반도체|알고리즘|엔진|모델|칩셋|프로세서|네트워크|컴퓨터)(?=$|[\s,.;:!?()[\]"'·…“”‘’]|(?:은|는|이|가|을|를|의|에|로|와|과|도|만|서)(?:$|[\s,.;:!?()[\]"'·…“”‘’]))/g;
+
+// Long conversational quote spans in Korean headlines (e.g. “내가 기어가서라도 꼭 구해 줄게요”)
+const DIALOGUE_QUOTE_SPAN_REGEX = /[“"][^“”"]{8,}[”"]/g;
+
 const ENGLISH_PROPER_BIGRAM_REGEX = /\b([A-Z][a-zA-Z0-9]{1,20})(?=\s+([A-Z][a-zA-Z0-9]{1,20})\b)/g;
 
 const ADJACENT_ENGLISH_BIGRAM_REGEX = /\b([A-Za-z]+)(?=\s+([A-Za-z]+)\b)/g;
@@ -62,6 +71,7 @@ function isValidSingleToken(token: string, normalized: string): boolean {
   if (/^\d+(?:\.\d+)*$/.test(normalized)) return false;
   if (isKoreanNumericCounter(token) || isKoreanNumericCounter(normalized)) return false;
   if (containsHangul(normalized)) {
+    if (isKoreanOnomatopoeia(token) || isKoreanOnomatopoeia(normalized)) return false;
     if (isKoreanPredicate(token) || isKoreanPredicate(normalized)) return false;
     return !KOREAN_STOPWORDS.has(normalized);
   }
@@ -120,8 +130,16 @@ function collectFromSegment(
   baseWeight: number,
   map: Map<string, WeightedCandidate>
 ): void {
-  const text = stripHtmlAndDecode(rawText);
+  const text = stripHeadlineTags(stripHtmlAndDecode(rawText));
   if (!text) return;
+
+  // Identify long dialogue quote spans (e.g., “내가 기어가서라도 꼭 구해 줄게요”) so non-domain quote words are demoted
+  const dialogueQuoteSpans: TextSpan[] = [];
+  for (const qMatch of text.matchAll(DIALOGUE_QUOTE_SPAN_REGEX)) {
+    if (qMatch.index !== undefined && /\s/.test(qMatch[0])) {
+      dialogueQuoteSpans.push({ start: qMatch.index, end: qMatch.index + qMatch[0].length });
+    }
+  }
 
   // 0. Curated Korean/mixed domain phrases ("구글 TPU", "자체 AI칩", "AI 에이전트", "AI 칩 수출 규제")
   for (const entry of KOREAN_DOMAIN_PHRASE_PATTERNS) {
@@ -163,6 +181,23 @@ function collectFromSegment(
       !ENGLISH_STOPWORDS.has(enNorm)
     ) {
       addCandidate(map, `${koWord} ${enWord}`, baseWeight + 0.6, true, [koNorm, enNorm]);
+    }
+  }
+
+  // 1c. Korean noun + tech head noun compound ("구조 로봇", "탐사 드론", "고체 배터리")
+  for (const match of text.matchAll(KOREAN_TECH_HEAD_COMPOUND_REGEX)) {
+    const modifier = stripKoreanSuffix(match[1]);
+    const head = match[2];
+    const modNorm = normalizeKeyword(modifier);
+    const headNorm = normalizeKeyword(head);
+    if (
+      modNorm.length >= 2 &&
+      !KOREAN_STOPWORDS.has(modNorm) &&
+      !isKoreanPredicate(match[1]) &&
+      !isKoreanPredicate(modifier) &&
+      !isKoreanOnomatopoeia(modifier)
+    ) {
+      addCandidate(map, `${modifier} ${head}`, baseWeight + 0.7, true, [modNorm, headNorm]);
     }
   }
 
@@ -215,22 +250,32 @@ function collectFromSegment(
       continue;
     }
 
+    const inDialogueQuote =
+      match.index !== undefined &&
+      isWithinSpans(match.index, match.index + raw.length, dialogueQuoteSpans);
+
     if (containsHangul(raw)) {
-      if (isKoreanNumericCounter(raw) || isKoreanPredicate(raw)) continue;
+      if (isKoreanNumericCounter(raw) || isKoreanPredicate(raw) || isKoreanOnomatopoeia(raw)) {
+        continue;
+      }
       const stripped = stripKoreanSuffix(raw);
       const normalized = normalizeKeyword(stripped);
       if (isValidSingleToken(stripped, normalized)) {
+        const isPriority = DOMAIN_PRIORITY_TERMS.has(normalized);
+        const tokenWeight = inDialogueQuote && !isPriority ? baseWeight * 0.35 : baseWeight;
         // Only grant model-number bonus when letters/Hangul precede digits (e.g. "아이폰18", "트레이니엄2")
         const isModelLike = /[가-힣A-Za-z]+\d+[A-Za-z]?$/.test(stripped);
-        addCandidate(map, stripped, baseWeight + (isModelLike ? 0.5 : 0), isModelLike);
+        addCandidate(map, stripped, tokenWeight + (isModelLike ? 0.5 : 0), isModelLike);
       }
       continue;
     }
 
     const normalized = normalizeKeyword(raw);
     if (isValidSingleToken(raw, normalized)) {
+      const isPriority = DOMAIN_PRIORITY_TERMS.has(normalized);
+      const tokenWeight = inDialogueQuote && !isPriority ? baseWeight * 0.35 : baseWeight;
       const isAcronymOrMixed = /^[A-Z]{2,6}$/.test(raw) || /[A-Za-z]\d|\d[A-Za-z]/.test(raw);
-      addCandidate(map, raw, baseWeight + (isAcronymOrMixed ? 0.3 : 0), isAcronymOrMixed);
+      addCandidate(map, raw, tokenWeight + (isAcronymOrMixed ? 0.3 : 0), isAcronymOrMixed);
     }
   }
 }

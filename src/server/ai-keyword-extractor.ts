@@ -1,6 +1,7 @@
 import { extractKeywords } from '@/domain/keywords/extractor';
 import {
   isKoreanNumericCounter,
+  isKoreanOnomatopoeia,
   isKoreanPredicate,
   normalizeKeyword,
   stripHtmlAndDecode,
@@ -208,6 +209,7 @@ export function sanitizeAiKeywords(rawList: unknown, maxKeywords: number): strin
     if (/^\d+(?:\.\d+)*$/.test(norm)) continue;
     if (/^분의\s*\d+/.test(cleaned) || /^분의\d+/.test(norm)) continue;
     if (isKoreanNumericCounter(cleaned) || isKoreanNumericCounter(norm)) continue;
+    if (isKoreanOnomatopoeia(cleaned) || isKoreanOnomatopoeia(norm)) continue;
     if (isKoreanPredicate(cleaned)) continue;
     const strippedNorm = normalizeKeyword(stripKoreanSuffix(cleaned));
     if (

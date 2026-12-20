@@ -179,4 +179,26 @@ describe('extractKeywords', () => {
     expect(normalized).not.toContain('커졌다');
     expect(normalized).not.toContain('나섰다');
   });
+
+  it('rejects Korean mimetic adverbs, dialogue quote verbs, and media tags while extracting core topic nouns', () => {
+    const kws = extractKeywords({
+      title:
+        '[영상]“내가 기어가서라도 꼭 구해 줄게요”…좁은 동굴서 ‘엉금엉금’ 사람처럼 온몸 던지는 구조 로봇 나왔다 - 경향신문',
+      maxKeywords: 6,
+    });
+    const normalized = kws.map(normalizeKeyword);
+    expect(normalized.some((k) => k.includes('로봇'))).toBe(true);
+    expect(normalized).toContain('구조 로봇');
+    expect(normalized).toContain('동굴');
+    expect(normalized).not.toContain('엉금엉금');
+    expect(normalized).not.toContain('기어가서');
+    expect(normalized).not.toContain('기어가서라도');
+    expect(normalized).not.toContain('줄게요');
+    expect(normalized).not.toContain('구해');
+    expect(normalized).not.toContain('던지는');
+    expect(normalized).not.toContain('좁은');
+    expect(normalized).not.toContain('온몸');
+    expect(normalized).not.toContain('영상');
+    expect(normalized).not.toContain('내가');
+  });
 });
