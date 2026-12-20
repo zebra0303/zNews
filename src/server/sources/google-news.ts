@@ -32,6 +32,7 @@ export interface ParseGoogleNewsOptions {
   category: ArticleCategory;
   originKeyword?: string;
   limit?: number;
+  sortByLatest?: boolean;
 }
 
 /**
@@ -91,6 +92,7 @@ function buildFallbackSummary(
  */
 export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptions): Article[] {
   const limit = options.limit ?? 10;
+  const parseCap = options.sortByLatest ? Math.max(limit * 3, 30) : limit;
   const originTrimmed = options.originKeyword?.trim() || undefined;
   const parsed = xmlParser.parse(xml) as {
     rss?: { channel?: { item?: Record<string, unknown> | Record<string, unknown>[] } };
@@ -99,7 +101,7 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
   const articles: Article[] = [];
 
   for (const item of items) {
-    if (articles.length >= limit) break;
+    if (articles.length >= parseCap) break;
     if (!item || typeof item !== 'object') continue;
 
     const safeUrl = sanitizeHttpUrl(extractTextNode(item.link));
@@ -159,6 +161,15 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
     articles.push(article);
   }
 
+  if (options.sortByLatest) {
+    articles.sort((a, b) => {
+      const timeA = Date.parse(a.publishedAt);
+      const timeB = Date.parse(b.publishedAt);
+      return (Number.isFinite(timeB) ? timeB : 0) - (Number.isFinite(timeA) ? timeA : 0);
+    });
+    return articles.slice(0, limit);
+  }
+
   return articles;
 }
 
@@ -192,6 +203,7 @@ export async function fetchGoogleNewsSearch(
     category: 'personalized',
     originKeyword: trimmed,
     limit: 10,
+    sortByLatest: true,
   });
 
   googleNewsCache.set(cacheKey, articles, SEARCH_CACHE_TTL_MS);
@@ -225,6 +237,7 @@ export async function fetchDefaultKoreanTechArticles(bypassCache = false): Promi
       lang: 'ko',
       category: 'tech',
       limit: 15,
+      sortByLatest: true,
     });
   } catch (error) {
     primaryError = error;
@@ -247,6 +260,7 @@ export async function fetchDefaultKoreanTechArticles(bypassCache = false): Promi
       lang: 'ko',
       category: 'tech',
       limit: 15,
+      sortByLatest: true,
     });
   }
 

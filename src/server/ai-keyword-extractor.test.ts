@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  applyCachedKeywordsToArticles,
   extractArticleKeywordsWithAI,
   extractBodyExcerptFromHtml,
   sanitizeAiKeywords,
@@ -186,6 +187,47 @@ describe('ai-keyword-extractor', () => {
       await repo.updateEventKeywords('ev-1', ['엔비디아', '트레이니엄', '구글 TPU']);
       const events = await repo.getEvents();
       expect(events[0].keywords).toEqual(['엔비디아', '트레이니엄', '구글 TPU']);
+    } finally {
+      repo.close();
+    }
+  });
+
+  it('hydrates cached AI keywords onto feed articles in a single batch lookup', () => {
+    const repo = new SqliteNewsRepository(':memory:');
+    try {
+      repo.setCachedArticleKeywords('art-cached', ['엔비디아', '트레이니엄', '구글 TPU'], 'gemini');
+      const hydrated = applyCachedKeywordsToArticles(
+        [
+          {
+            id: 'art-cached',
+            title: 'AI 칩 기사',
+            summary: '요약',
+            url: 'https://example.com/1',
+            source: 'google-news-ko',
+            sourceLabel: '매일경제',
+            category: 'tech',
+            language: 'ko',
+            publishedAt: new Date().toISOString(),
+            keywords: ['AI'],
+          },
+          {
+            id: 'art-uncached',
+            title: '미캐시 기사',
+            summary: '요약',
+            url: 'https://example.com/2',
+            source: 'hn',
+            sourceLabel: 'Hacker News',
+            category: 'tech',
+            language: 'en',
+            publishedAt: new Date().toISOString(),
+            keywords: ['Rust'],
+          },
+        ],
+        repo
+      );
+
+      expect(hydrated[0].keywords).toEqual(['엔비디아', '트레이니엄', '구글 TPU']);
+      expect(hydrated[1].keywords).toEqual(['Rust']);
     } finally {
       repo.close();
     }

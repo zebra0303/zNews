@@ -430,6 +430,27 @@ export class SqliteNewsRepository implements NewsRepository {
     return parsed.length > 0 ? parsed : null;
   }
 
+  getCachedArticleKeywordsBatch(articleIds: string[]): Map<string, string[]> {
+    const result = new Map<string, string[]>();
+    const uniqueIds = Array.from(new Set(articleIds.filter((id) => id.trim().length > 0)));
+    if (uniqueIds.length === 0) return result;
+
+    const placeholders = uniqueIds.map(() => '?').join(', ');
+    const rows = this.db
+      .prepare(
+        `SELECT article_id, keywords_json FROM article_keywords WHERE article_id IN (${placeholders})`
+      )
+      .all(...uniqueIds) as unknown as Array<{ article_id: string; keywords_json: string }>;
+
+    for (const row of rows) {
+      const parsed = parseKeywordsJson(row.keywords_json);
+      if (parsed.length > 0) {
+        result.set(row.article_id, parsed);
+      }
+    }
+    return result;
+  }
+
   setCachedArticleKeywords(articleId: string, keywords: string[], source: string): void {
     const cleaned = keywords.map((k) => k.trim()).filter((k) => k.length > 0);
     if (!articleId.trim() || cleaned.length === 0) return;

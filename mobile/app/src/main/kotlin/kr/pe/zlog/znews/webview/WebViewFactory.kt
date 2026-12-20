@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -30,6 +32,8 @@ data class WebViewPageState(
 
 object WebViewFactory {
 
+  private const val TRANSIENT_POPUP_TIMEOUT_MS = 5_000L
+
   fun createZNewsWebView(
     context: Context,
     onStateChanged: (WebViewPageState) -> Unit,
@@ -38,90 +42,22 @@ object WebViewFactory {
     val webView = WebView(context)
     configureBaseSettings(webView, enableThirdPartyCookies = false)
 
-    var state = WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL)
-
-    fun publish(transform: (WebViewPageState) -> WebViewPageState) {
-      state = transform(state).copy(
-        canGoBack = webView.canGoBack(),
-        canGoForward = webView.canGoForward(),
-      )
-      onStateChanged(state)
-    }
-
-    webView.webViewClient = object : WebViewClient() {
-      override fun shouldOverrideUrlLoading(
-        view: WebView?,
-        request: WebResourceRequest?,
-      ): Boolean {
-        val targetUrl = request?.url?.toString() ?: return true
-        return handleZNewsNavigation(context, targetUrl, onOpenArticle)
-      }
-
-      override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-        publish {
-          it.copy(
-            url = url ?: it.url,
-            isLoading = true,
-            errorMessage = null,
-          )
+    attachCommonClients(
+      context = context,
+      webView = webView,
+      initialState = WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL),
+      fallbackErrorMessage = "네트워크 연결을 확인해 주세요.",
+      onStateChanged = onStateChanged,
+      onOverrideUrl = { targetUrl -> handleZNewsNavigation(context, targetUrl, onOpenArticle) },
+      onPopupUrl = { popupUrl ->
+        when (UrlRouter.routeFromZNews(popupUrl)) {
+          ZNewsRoute.KEEP_IN_ZNEWS -> webView.loadUrl(popupUrl)
+          ZNewsRoute.OPEN_IN_ARTICLE_VIEWER -> onOpenArticle(popupUrl)
+          ZNewsRoute.OPEN_EXTERNAL_INTENT -> launchExternalIntent(context, popupUrl)
+          ZNewsRoute.BLOCK -> Unit
         }
-      }
-
-      override fun onPageFinished(view: WebView?, url: String?) {
-        publish {
-          it.copy(
-            url = url ?: it.url,
-            title = view?.title?.takeIf { t -> t.isNotBlank() } ?: it.title,
-            isLoading = false,
-            progress = 100,
-          )
-        }
-      }
-
-      override fun onReceivedError(
-        view: WebView?,
-        request: WebResourceRequest?,
-        error: WebResourceError?,
-      ) {
-        if (request?.isForMainFrame == true) {
-          publish {
-            it.copy(
-              isLoading = false,
-              errorMessage = error?.description?.toString()?.takeIf { d -> d.isNotBlank() }
-                ?: "네트워크 연결을 확인해 주세요.",
-            )
-          }
-        }
-      }
-    }
-
-    webView.webChromeClient = object : WebChromeClient() {
-      override fun onProgressChanged(view: WebView?, newProgress: Int) {
-        publish { it.copy(progress = newProgress, isLoading = newProgress in 1..99) }
-      }
-
-      override fun onReceivedTitle(view: WebView?, title: String?) {
-        if (!title.isNullOrBlank()) {
-          publish { it.copy(title = title) }
-        }
-      }
-
-      override fun onCreateWindow(
-        view: WebView?,
-        isDialog: Boolean,
-        isUserGesture: Boolean,
-        resultMsg: Message?,
-      ): Boolean {
-        return interceptNewWindow(context, resultMsg) { popupUrl ->
-          when (UrlRouter.routeFromZNews(popupUrl)) {
-            ZNewsRoute.KEEP_IN_ZNEWS -> webView.loadUrl(popupUrl)
-            ZNewsRoute.OPEN_IN_ARTICLE_VIEWER -> onOpenArticle(popupUrl)
-            ZNewsRoute.OPEN_EXTERNAL_INTENT -> launchExternalIntent(context, popupUrl)
-            ZNewsRoute.BLOCK -> Unit
-          }
-        }
-      }
-    }
+      },
+    )
 
     webView.loadUrl(UrlRouter.ZNEWS_HOME_URL)
     return webView
@@ -134,7 +70,44 @@ object WebViewFactory {
     val webView = WebView(context)
     configureBaseSettings(webView, enableThirdPartyCookies = true)
 
-    var state = WebViewPageState()
+    attachCommonClients(
+      context = context,
+      webView = webView,
+      initialState = WebViewPageState(),
+      fallbackErrorMessage = "기사를 불러올 수 없습니다.",
+      onStateChanged = onStateChanged,
+      onOverrideUrl = { targetUrl ->
+        when (UrlRouter.routeFromArticleViewer(targetUrl)) {
+          ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> false
+          ArticleRoute.OPEN_EXTERNAL_INTENT -> {
+            launchExternalIntent(context, targetUrl)
+            true
+          }
+          ArticleRoute.BLOCK -> true
+        }
+      },
+      onPopupUrl = { popupUrl ->
+        when (UrlRouter.routeFromArticleViewer(popupUrl)) {
+          ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> webView.loadUrl(popupUrl)
+          ArticleRoute.OPEN_EXTERNAL_INTENT -> launchExternalIntent(context, popupUrl)
+          ArticleRoute.BLOCK -> Unit
+        }
+      },
+    )
+
+    return webView
+  }
+
+  private fun attachCommonClients(
+    context: Context,
+    webView: WebView,
+    initialState: WebViewPageState,
+    fallbackErrorMessage: String,
+    onStateChanged: (WebViewPageState) -> Unit,
+    onOverrideUrl: (String) -> Boolean,
+    onPopupUrl: (String) -> Unit,
+  ) {
+    var state = initialState
 
     fun publish(transform: (WebViewPageState) -> WebViewPageState) {
       state = transform(state).copy(
@@ -150,14 +123,7 @@ object WebViewFactory {
         request: WebResourceRequest?,
       ): Boolean {
         val targetUrl = request?.url?.toString() ?: return true
-        return when (UrlRouter.routeFromArticleViewer(targetUrl)) {
-          ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> false
-          ArticleRoute.OPEN_EXTERNAL_INTENT -> {
-            launchExternalIntent(context, targetUrl)
-            true
-          }
-          ArticleRoute.BLOCK -> true
-        }
+        return onOverrideUrl(targetUrl)
       }
 
       override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -191,7 +157,7 @@ object WebViewFactory {
             it.copy(
               isLoading = false,
               errorMessage = error?.description?.toString()?.takeIf { d -> d.isNotBlank() }
-                ?: "기사를 불러올 수 없습니다.",
+                ?: fallbackErrorMessage,
             )
           }
         }
@@ -215,17 +181,9 @@ object WebViewFactory {
         isUserGesture: Boolean,
         resultMsg: Message?,
       ): Boolean {
-        return interceptNewWindow(context, resultMsg) { popupUrl ->
-          when (UrlRouter.routeFromArticleViewer(popupUrl)) {
-            ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> webView.loadUrl(popupUrl)
-            ArticleRoute.OPEN_EXTERNAL_INTENT -> launchExternalIntent(context, popupUrl)
-            ArticleRoute.BLOCK -> Unit
-          }
-        }
+        return interceptNewWindow(context, resultMsg, onPopupUrl)
       }
     }
-
-    return webView
   }
 
   private fun handleZNewsNavigation(
@@ -253,8 +211,21 @@ object WebViewFactory {
     onUrlCaptured: (String) -> Unit,
   ): Boolean {
     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+    val mainHandler = Handler(Looper.getMainLooper())
     var handled = false
+    var destroyed = false
     val transientWebView = WebView(context)
+
+    fun disposeTransient() {
+      if (destroyed) return
+      destroyed = true
+      transientWebView.stopLoading()
+      transientWebView.destroy()
+    }
+
+    val timeoutCleanup = Runnable { disposeTransient() }
+    mainHandler.postDelayed(timeoutCleanup, TRANSIENT_POPUP_TIMEOUT_MS)
+
     transientWebView.webViewClient = object : WebViewClient() {
       override fun shouldOverrideUrlLoading(
         view: WebView?,
@@ -265,8 +236,8 @@ object WebViewFactory {
           handled = true
           onUrlCaptured(url)
         }
-        view?.stopLoading()
-        view?.destroy()
+        mainHandler.removeCallbacks(timeoutCleanup)
+        disposeTransient()
         return true
       }
 
@@ -274,8 +245,8 @@ object WebViewFactory {
         if (!handled && !url.isNullOrBlank() && url != "about:blank") {
           handled = true
           onUrlCaptured(url)
-          view?.stopLoading()
-          view?.destroy()
+          mainHandler.removeCallbacks(timeoutCleanup)
+          disposeTransient()
         }
       }
     }
@@ -309,7 +280,12 @@ object WebViewFactory {
   fun launchExternalIntent(context: Context, rawUrl: String) {
     try {
       val intent = if (rawUrl.startsWith("intent:", ignoreCase = true)) {
-        Intent.parseUri(rawUrl, Intent.URI_INTENT_SCHEME)
+        Intent.parseUri(rawUrl, Intent.URI_INTENT_SCHEME).apply {
+          // Mitigate intent redirection to private/internal components
+          addCategory(Intent.CATEGORY_BROWSABLE)
+          component = null
+          selector = null
+        }
       } else {
         Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))
       }

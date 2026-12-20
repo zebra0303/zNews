@@ -7,6 +7,7 @@ import {
   stripPublisherSuffix,
 } from '@/domain/keywords/normalizer';
 import { ENGLISH_STOPWORDS, KOREAN_STOPWORDS } from '@/domain/keywords/stopwords';
+import type { Article } from '@/domain/types';
 import { fetchSafeHtml, isEligiblePublicHtmlUrl } from '@/server/safe-html-fetch';
 import type { SqliteNewsRepository } from '@/server/sqlite-repository';
 import { TtlCache } from '@/server/ttl-cache';
@@ -306,4 +307,25 @@ export async function extractArticleKeywordsWithAI(
   }
 
   return { keywords: fallbackKeywords, source: 'heuristic' };
+}
+
+/**
+ * Overlays cached AI-refined keywords from SQLite onto a batch of feed articles
+ * so refined keywords persist across reloads and devices in a single O(1) batch query.
+ */
+export function applyCachedKeywordsToArticles(
+  articles: Article[],
+  repo: Pick<SqliteNewsRepository, 'getCachedArticleKeywordsBatch'>
+): Article[] {
+  if (articles.length === 0) return articles;
+  try {
+    const cachedMap = repo.getCachedArticleKeywordsBatch(articles.map((a) => a.id));
+    if (cachedMap.size === 0) return articles;
+    return articles.map((article) => {
+      const cached = cachedMap.get(article.id);
+      return cached ? { ...article, keywords: cached } : article;
+    });
+  } catch {
+    return articles;
+  }
 }

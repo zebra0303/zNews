@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { Article, DefaultFeedsResponse, SourceStatus } from '@/domain/types';
+import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
 import { fetchArxivArticles } from '@/server/sources/arxiv';
 import { fetchDefaultKoreanTechArticles } from '@/server/sources/google-news';
 import { fetchHackerNewsArticles } from '@/server/sources/hacker-news';
 import { fetchQuantaArticles } from '@/server/sources/quanta';
+import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,8 +48,13 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
   const quanta = toSourceResult(quantaSettled);
   const googleNewsKo = toSourceResult(googleKoSettled);
 
+  const mergedArticles = applyCachedKeywordsToArticles(
+    [...hn.articles, ...arxiv.articles, ...quanta.articles, ...googleNewsKo.articles],
+    getServerRepository()
+  );
+
   const body: DefaultFeedsResponse = {
-    articles: [...hn.articles, ...arxiv.articles, ...quanta.articles, ...googleNewsKo.articles],
+    articles: mergedArticles,
     sourceStatuses: {
       hn: hn.status,
       arxiv: arxiv.status,

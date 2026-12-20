@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import type { ArticleLanguage, SearchFeedsResponse } from '@/domain/types';
+import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
 import { fetchGoogleNewsSearch } from '@/server/sources/google-news';
+import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +36,8 @@ export async function GET(
   }
 
   try {
-    const articles = await fetchGoogleNewsSearch(query, langParam, bypassCache);
+    const rawArticles = await fetchGoogleNewsSearch(query, langParam, bypassCache);
+    const articles = applyCachedKeywordsToArticles(rawArticles, getServerRepository());
     return NextResponse.json({
       query,
       lang: langParam,
