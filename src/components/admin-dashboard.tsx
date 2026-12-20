@@ -81,6 +81,7 @@ export function AdminDashboard() {
   const selectedLanguage = useNewsStore((s) => s.selectedLanguage);
 
   const hydrate = useNewsStore((s) => s.hydrate);
+  const syncFromServer = useNewsStore((s) => s.syncFromServer);
   const getTopKeywords = useNewsStore((s) => s.getTopKeywords);
   const addManualKeyword = useNewsStore((s) => s.addManualKeyword);
   const renameKeyword = useNewsStore((s) => s.renameKeyword);
@@ -124,6 +125,19 @@ export function AdminDashboard() {
       void hydrate();
     }
   }, [isHydrated, hydrate]);
+
+  useEffect(() => {
+    let lastSyncAt = 0;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const nowMs = Date.now();
+      if (nowMs - lastSyncAt < 5_000) return;
+      lastSyncAt = nowMs;
+      void syncFromServer();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [syncFromServer]);
 
   const topKeywords = useMemo(() => {
     // Recompute whenever keywordScores changes so store subscriptions drive updates.

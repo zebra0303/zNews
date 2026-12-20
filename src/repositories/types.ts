@@ -14,6 +14,16 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
   onboardingCompleted: false,
 };
 
+export interface NewsStateSnapshot {
+  events: InteractionEvent[];
+  readArticleIds: string[];
+  bookmarks: BookmarkedArticle[];
+  rules: KeywordRule[];
+  exclusionRules: ExclusionRule[];
+  dismissedArticleIds: string[];
+  settings: UserSettings;
+}
+
 export interface NewsRepository {
   getEvents(): Promise<InteractionEvent[]>;
   addEvent(event: InteractionEvent): Promise<void>;
@@ -41,4 +51,9 @@ export interface NewsRepository {
 
   getSettings(): Promise<UserSettings>;
   saveSettings(settings: UserSettings): Promise<void>;
+
+  /** Optional single-round-trip hydration snapshot (used by server-backed HTTP repo). */
+  getStateSnapshot?(): Promise<NewsStateSnapshot>;
+  /** Optional one-time snapshot migration helper. */
+  importSnapshot?(snapshot: NewsStateSnapshot): Promise<void>;
 }

@@ -1,0 +1,91 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { handleStateGet, handleStatePost } from '@/app/api/state/route';
+import type { Article } from '@/domain/types';
+import { SqliteNewsRepository } from '@/server/sqlite-repository';
+import { HttpNewsRepository } from './http-repository';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const sampleArticle: Article = {
+  id: 'art_sync_1',
+  title: '양자컴퓨터 오류 정정 혁신',
+  summary: '요약',
+  url: 'https://example.com/quantum',
+  source: 'google-news-ko',
+  sourceLabel: '전자신문',
+  category: 'science',
+  language: 'ko',
+  publishedAt: '2026-12-20T00:00:00.000Z',
+  keywords: ['양자컴퓨터'],
+};
+
+describe('HttpNewsRepository + /api/state end-to-end cross-device sync', () => {
+  it('syncs phone writes and desktop reads through the same SQLite-backed /api/state endpoint', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'znews-http-sync-'));
+    tempDirs.push(dir);
+    const serverRepo = new SqliteNewsRepository(path.join(dir, 'znews.db'));
+
+    const mockFetch: typeof fetch = async (_input, init) => {
+      if (!init?.method || init.method === 'GET') {
+        return handleStateGet(serverRepo);
+      }
+      const parsed = JSON.parse(String(init.body ?? '{}')) as unknown;
+      return handleStatePost(parsed, serverRepo);
+    };
+
+    const phoneRepo = new HttpNewsRepository('/api/state', mockFetch);
+    const desktopRepo = new HttpNewsRepository('/api/state', mockFetch);
+
+    // Phone records a click, adds a conditional exclusion rule, and saves a bookmark
+    await phoneRepo.addEvent({
+      id: 'phone-click-1',
+      articleId: sampleArticle.id,
+      keywords: ['양자컴퓨터'],
+      weight: 1.0,
+      type: 'click',
+      timestamp: 1_797_750_000_000,
+    });
+    await phoneRepo.addExclusionRule({
+      id: 'ex-stock',
+      targetKeyword: '양자컴퓨터',
+      targetDisplayLabel: '양자컴퓨터',
+      excludePhrase: '주가',
+      createdAt: 1_797_750_001_000,
+    });
+    await phoneRepo.saveBookmark({
+      articleId: sampleArticle.id,
+      article: sampleArticle,
+      bookmarkedAt: 1_797_750_002_000,
+    });
+
+    // Desktop fetches the server snapshot and immediately sees phone activity
+    const desktopSnapshot = await desktopRepo.getStateSnapshot();
+    expect(desktopSnapshot.events).toHaveLength(1);
+    expect(desktopSnapshot.readArticleIds).toContain(sampleArticle.id);
+    expect(desktopSnapshot.exclusionRules).toHaveLength(1);
+    expect(desktopSnapshot.exclusionRules[0].excludePhrase).toBe('주가');
+    expect(desktopSnapshot.bookmarks).toHaveLength(1);
+
+    // Desktop renames keyword in /admin; phone sees the renamed keyword immediately
+    await desktopRepo.renameKeyword('양자컴퓨터', 'Quantum Computing');
+    const phoneSnapshot = await phoneRepo.getStateSnapshot();
+    expect(phoneSnapshot.events[0].keywords).toEqual(['Quantum Computing']);
+    expect(phoneSnapshot.exclusionRules[0].targetDisplayLabel).toBe('Quantum Computing');
+
+    // Invalid payload returns 400
+    const badRes = await handleStatePost({ action: 'unknownAction' }, serverRepo);
+    expect(badRes.status).toBe(400);
+
+    serverRepo.close();
+  });
+});

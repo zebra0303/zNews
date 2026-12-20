@@ -23,7 +23,11 @@ import type {
   UserSettings,
 } from '@/domain/types';
 import { createDefaultRepository } from '@/repositories/index';
-import { DEFAULT_USER_SETTINGS, type NewsRepository } from '@/repositories/types';
+import {
+  DEFAULT_USER_SETTINGS,
+  type NewsRepository,
+  type NewsStateSnapshot,
+} from '@/repositories/types';
 
 const CLICK_DEDUP_WINDOW_MS = 60_000;
 const DYNAMIC_CLIENT_TTL_MS = 5 * 60 * 1000;
@@ -45,6 +49,7 @@ export interface QuickExclusionInput {
 export interface NewsStoreState {
   isHydrated: boolean;
   events: InteractionEvent[];
+  readArticleIds: string[];
   bookmarks: BookmarkedArticle[];
   rules: KeywordRule[];
   exclusionRules: ExclusionRule[];
@@ -64,6 +69,7 @@ export interface NewsStoreState {
   showOnboardingOverride: boolean;
 
   hydrate: () => Promise<void>;
+  syncFromServer: () => Promise<void>;
   loadDefaultFeeds: (bypassCache?: boolean) => Promise<void>;
   refreshAllFeeds: () => Promise<void>;
   syncDynamicFeeds: (bypassCache?: boolean) => Promise<void>;
@@ -269,9 +275,37 @@ export function createNewsStore(deps: StoreDeps = {}) {
     return false;
   };
 
+  const loadSnapshotFromRepo = async (repo: NewsRepository): Promise<NewsStateSnapshot> => {
+    if (typeof repo.getStateSnapshot === 'function') {
+      return repo.getStateSnapshot();
+    }
+    const [events, bookmarks, rules, exclusionRules, dismissedArticleIds, settings] =
+      await Promise.all([
+        repo.getEvents(),
+        repo.getBookmarks(),
+        repo.getKeywordRules(),
+        repo.getExclusionRules(),
+        repo.getDismissedArticleIds(),
+        repo.getSettings(),
+      ]);
+    const readArticleIds = Array.from(
+      new Set(events.filter((e) => e.type === 'click').map((e) => e.articleId))
+    );
+    return {
+      events,
+      readArticleIds,
+      bookmarks,
+      rules,
+      exclusionRules,
+      dismissedArticleIds,
+      settings,
+    };
+  };
+
   return create<NewsStoreState>((set, get) => ({
     isHydrated: false,
     events: [],
+    readArticleIds: [],
     bookmarks: [],
     rules: [],
     exclusionRules: [],
@@ -302,25 +336,18 @@ export function createNewsStore(deps: StoreDeps = {}) {
         try {
           await enqueueMutation(async () => {
             const repo = await getRepo();
-            const [events, bookmarks, rules, exclusionRules, dismissedArticleIds, settings] =
-              await Promise.all([
-                repo.getEvents(),
-                repo.getBookmarks(),
-                repo.getKeywordRules(),
-                repo.getExclusionRules(),
-                repo.getDismissedArticleIds(),
-                repo.getSettings(),
-              ]);
+            const snapshot = await loadSnapshotFromRepo(repo);
 
             set({
               isHydrated: true,
-              events,
-              bookmarks,
-              rules,
-              exclusionRules,
-              dismissedArticleIds,
-              settings,
-              ...computeAffinityState(events, rules, settings, now()),
+              events: snapshot.events,
+              readArticleIds: snapshot.readArticleIds,
+              bookmarks: snapshot.bookmarks,
+              rules: snapshot.rules,
+              exclusionRules: snapshot.exclusionRules,
+              dismissedArticleIds: snapshot.dismissedArticleIds,
+              settings: snapshot.settings,
+              ...computeAffinityState(snapshot.events, snapshot.rules, snapshot.settings, now()),
             });
           });
 
@@ -331,6 +358,31 @@ export function createNewsStore(deps: StoreDeps = {}) {
       })();
 
       return hydratePromise;
+    },
+
+    async syncFromServer() {
+      if (!get().isHydrated) {
+        return;
+      }
+      try {
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          const snapshot = await loadSnapshotFromRepo(repo);
+          set({
+            events: snapshot.events,
+            readArticleIds: snapshot.readArticleIds,
+            bookmarks: snapshot.bookmarks,
+            rules: snapshot.rules,
+            exclusionRules: snapshot.exclusionRules,
+            dismissedArticleIds: snapshot.dismissedArticleIds,
+            settings: snapshot.settings,
+            ...computeAffinityState(snapshot.events, snapshot.rules, snapshot.settings, now()),
+          });
+        });
+        await get().syncDynamicFeeds(false);
+      } catch {
+        // Ignore transient background sync errors (e.g., temporary offline).
+      }
     },
 
     async loadDefaultFeeds(bypassCache = false) {
@@ -569,8 +621,12 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
         set((state) => {
           const events = [...state.events, event];
+          const readArticleIds = state.readArticleIds.includes(article.id)
+            ? state.readArticleIds
+            : [article.id, ...state.readArticleIds];
           return {
             events,
+            readArticleIds,
             ...computeAffinityState(events, state.rules, state.settings, timestamp),
           };
         });
@@ -1033,6 +1089,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
         set((state) => ({
           events: [],
+          readArticleIds: [],
           dynamicArticlesByKey: {},
           activeKeywordFilter: null,
           activeDynamicQueries: getActiveDynamicQueries(),
@@ -1185,7 +1242,11 @@ export function createNewsStore(deps: StoreDeps = {}) {
     },
 
     isArticleRead(articleId: string) {
-      return get().events.some((event) => event.articleId === articleId && event.type === 'click');
+      const state = get();
+      return (
+        state.readArticleIds.includes(articleId) ||
+        state.events.some((event) => event.articleId === articleId && event.type === 'click')
+      );
     },
   }));
 }

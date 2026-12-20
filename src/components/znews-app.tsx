@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import { useNewsStore } from '@/store/use-news-store';
 import { FeedList } from './feed-list';
@@ -12,6 +12,7 @@ import { OnboardingModal } from './onboarding-modal';
 export function ZNewsApp() {
   const isHydrated = useNewsStore((s) => s.isHydrated);
   const events = useNewsStore((s) => s.events);
+  const readArticleIds = useNewsStore((s) => s.readArticleIds);
   const bookmarks = useNewsStore((s) => s.bookmarks);
   const rules = useNewsStore((s) => s.rules);
   const exclusionRules = useNewsStore((s) => s.exclusionRules);
@@ -31,6 +32,7 @@ export function ZNewsApp() {
   const showOnboardingOverride = useNewsStore((s) => s.showOnboardingOverride);
 
   const hydrate = useNewsStore((s) => s.hydrate);
+  const syncFromServer = useNewsStore((s) => s.syncFromServer);
   const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
   const completeOnboarding = useNewsStore((s) => s.completeOnboarding);
   const reopenOnboarding = useNewsStore((s) => s.reopenOnboarding);
@@ -50,10 +52,23 @@ export function ZNewsApp() {
   const setActiveKeywordFilter = useNewsStore((s) => s.setActiveKeywordFilter);
 
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const lastSyncAtRef = useRef(0);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const nowMs = Date.now();
+      if (nowMs - lastSyncAtRef.current < 5_000) return;
+      lastSyncAtRef.current = nowMs;
+      void syncFromServer();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [syncFromServer]);
 
   const visibleArticles = useMemo(
     () => useNewsStore.getState().getVisibleArticles(),
@@ -82,12 +97,12 @@ export function ZNewsApp() {
   }, [events]);
 
   const readIds = useMemo(() => {
-    const ids = new Set<string>();
+    const ids = new Set<string>(readArticleIds);
     for (const event of events) {
       if (event.type === 'click') ids.add(event.articleId);
     }
     return ids;
-  }, [events]);
+  }, [events, readArticleIds]);
 
   const bookmarkedIds = useMemo(
     () => new Set(bookmarks.map((item) => item.articleId)),

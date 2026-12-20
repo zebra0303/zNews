@@ -1,9 +1,12 @@
 'use client';
 
-import { AlertCircle, Bookmark, FilterX, Search, X } from 'lucide-react';
+import { useState } from 'react';
+import { AlertCircle, Bookmark, ChevronDown, FilterX, Search, X } from 'lucide-react';
 import type { DefaultFeedsResponse, FeedCategoryFilter, RankedArticle } from '@/domain/types';
 import type { QuickExclusionInput } from '@/store/use-news-store';
 import { ArticleCard } from './article-card';
+
+const FEED_PAGE_SIZE = 25;
 
 export interface FeedListProps {
   articles: RankedArticle[];
@@ -76,6 +79,17 @@ export function FeedList({
   onDismissArticle,
   onKeywordClick,
 }: FeedListProps) {
+  const filterScopeKey = `${selectedCategory}::${activeKeywordFilter ?? ''}`;
+  const [pagingState, setPagingState] = useState({
+    scopeKey: filterScopeKey,
+    visibleCount: FEED_PAGE_SIZE,
+  });
+
+  const visibleCount =
+    pagingState.scopeKey === filterScopeKey ? pagingState.visibleCount : FEED_PAGE_SIZE;
+  const displayedArticles = articles.slice(0, visibleCount);
+  const remainingCount = Math.max(0, articles.length - displayedArticles.length);
+
   const failedSources = sourceStatuses
     ? (
         Object.entries(sourceStatuses) as Array<
@@ -205,7 +219,7 @@ export function FeedList({
         </div>
       ) : (
         <div className="space-y-4">
-          {articles.map((article) => (
+          {displayedArticles.map((article) => (
             <ArticleCard
               key={article.id}
               article={article}
@@ -220,6 +234,23 @@ export function FeedList({
               onKeywordClick={onKeywordClick}
             />
           ))}
+          {remainingCount > 0 && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setPagingState({
+                    scopeKey: filterScopeKey,
+                    visibleCount: visibleCount + FEED_PAGE_SIZE,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-5 py-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />더 보기 (남은 {remainingCount}
+                건)
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>
