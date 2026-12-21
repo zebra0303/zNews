@@ -24,6 +24,7 @@ class AdBlockEngineTest {
     assertTrue(AdBlockEngine.shouldBlockUrl("https://ad.khan.co.kr/banner/123"))
     assertTrue(AdBlockEngine.shouldBlockUrl("https://ad.mk.co.kr/script.js"))
     assertTrue(AdBlockEngine.shouldBlockUrl("https://ssl.pstatic.net/adimg3/main/banner.png"))
+    assertTrue(AdBlockEngine.shouldBlockUrl("https://ad.mk.co.kr/banner?slot=[top]|1"))
   }
 
   @Test
@@ -37,5 +38,41 @@ class AdBlockEngineTest {
     assertFalse(AdBlockEngine.shouldBlockUrl("https://ssl.pstatic.net/static/news/logo.png"))
     assertFalse(AdBlockEngine.shouldBlockUrl("javascript:void(0)"))
     assertFalse(AdBlockEngine.shouldBlockUrl(""))
+  }
+
+  @Test
+  fun blocksUnsolicitedAndAdPopupsWhenAdBlockIsEnabled() {
+    // Script-opened popup without user gesture -> blocked
+    assertTrue(
+      AdBlockEngine.shouldBlockPopup(
+        popupUrl = "https://www.example.com/news",
+        isUserGesture = false,
+        adBlockEnabled = true,
+      ),
+    )
+    // User-clicked link that points to an ad domain -> blocked
+    assertTrue(
+      AdBlockEngine.shouldBlockPopup(
+        popupUrl = "https://ad.chosun.com/click?id=1",
+        isUserGesture = true,
+        adBlockEnabled = true,
+      ),
+    )
+    // Legitimate user-clicked popup link -> allowed
+    assertFalse(
+      AdBlockEngine.shouldBlockPopup(
+        popupUrl = "https://www.quantamagazine.org/story/",
+        isUserGesture = true,
+        adBlockEnabled = true,
+      ),
+    )
+    // Everything allowed when user explicitly disables ad-block
+    assertFalse(
+      AdBlockEngine.shouldBlockPopup(
+        popupUrl = "https://ad.chosun.com/click?id=1",
+        isUserGesture = false,
+        adBlockEnabled = false,
+      ),
+    )
   }
 }

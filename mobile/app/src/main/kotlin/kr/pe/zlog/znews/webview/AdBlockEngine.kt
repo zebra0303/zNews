@@ -1,6 +1,6 @@
 package kr.pe.zlog.znews.webview
 
-import java.net.URI
+import kr.pe.zlog.znews.routing.UrlRouter
 
 /**
  * Lightweight, zero-dependency network & cosmetic ad blocker for the in-app Article WebView.
@@ -123,11 +123,7 @@ object AdBlockEngine {
    */
   fun shouldBlockUrl(rawUrl: String): Boolean {
     if (rawUrl.isBlank()) return false
-    val uri = try {
-      URI(rawUrl.trim())
-    } catch (_: Exception) {
-      return false
-    }
+    val uri = UrlRouter.parseSafeUri(rawUrl) ?: return false
     val scheme = uri.scheme?.lowercase() ?: return false
     if (scheme != "http" && scheme != "https") return false
 
@@ -146,6 +142,21 @@ object AdBlockEngine {
     }
 
     return false
+  }
+
+  /**
+   * Decides whether a new-window popup opened from an article page should be blocked.
+   * Unsolicited (non-user-gesture) popups and known ad destinations are blocked when ad-block is on.
+   */
+  fun shouldBlockPopup(
+    popupUrl: String?,
+    isUserGesture: Boolean,
+    adBlockEnabled: Boolean,
+  ): Boolean {
+    if (!adBlockEnabled) return false
+    if (!isUserGesture) return true
+    if (popupUrl.isNullOrBlank()) return false
+    return shouldBlockUrl(popupUrl)
   }
 
   private fun matchesBlockedHost(host: String): Boolean {

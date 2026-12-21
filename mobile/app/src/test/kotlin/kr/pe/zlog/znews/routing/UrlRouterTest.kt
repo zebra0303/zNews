@@ -1,6 +1,7 @@
 package kr.pe.zlog.znews.routing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UrlRouterTest {
@@ -40,6 +41,29 @@ class UrlRouterTest {
       ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
       UrlRouter.routeFromZNews("https://evil-znews.zlog.pe.kr/article"),
     )
+  }
+
+  @Test
+  fun `routes Korean press URLs containing unencoded special characters`() {
+    val bracketPipeUrl = "https://www.mk.co.kr/news/it/11223344?title=[속보] AI|반도체&rate=100%"
+    assertEquals(
+      ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromZNews(bracketPipeUrl),
+    )
+    assertEquals(
+      ArticleRoute.KEEP_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromArticleViewer(bracketPipeUrl),
+    )
+    assertEquals("mk.co.kr", UrlRouter.extractDisplayHost(bracketPipeUrl))
+  }
+
+  @Test
+  fun `rejects malformed authorities while allowing valid schemes`() {
+    assertNull(UrlRouter.parseSafeUri("https://evil.com:notaport/article")?.host)
+    assertNull(UrlRouter.parseSafeUri("https://[invalid-ipv6/article"))
+    assertEquals(ZNewsRoute.BLOCK, UrlRouter.routeFromZNews("https://evil.com:notaport/article"))
+    assertEquals(ZNewsRoute.BLOCK, UrlRouter.routeFromZNews("https://[invalid-ipv6/article"))
+    assertEquals("", UrlRouter.extractDisplayHost("https://evil.com:notaport/article"))
   }
 
   @Test

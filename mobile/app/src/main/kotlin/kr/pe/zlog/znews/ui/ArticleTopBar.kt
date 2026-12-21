@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +48,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kr.pe.zlog.znews.prefs.AppPreferences
 import kr.pe.zlog.znews.routing.UrlRouter
 import kr.pe.zlog.znews.webview.WebViewPageState
+
+@Immutable
+data class ArticleBarActions(
+  val onNavigateBackOrFeed: () -> Unit,
+  val onForward: () -> Unit,
+  val onReload: () -> Unit,
+  val onZoomIn: () -> Unit,
+  val onZoomOut: () -> Unit,
+  val onResetZoom: () -> Unit,
+  val onToggleImmersive: () -> Unit,
+  val onToggleAdBlock: () -> Unit,
+  val onCopyUrl: () -> Unit,
+  val onShare: () -> Unit,
+  val onOpenExternal: () -> Unit,
+)
 
 @Composable
 fun ArticleTopBar(
@@ -56,17 +73,7 @@ fun ArticleTopBar(
   textZoom: Int,
   isImmersive: Boolean,
   adBlockEnabled: Boolean,
-  onNavigateBackOrFeed: () -> Unit,
-  onForward: () -> Unit,
-  onReload: () -> Unit,
-  onZoomIn: () -> Unit,
-  onZoomOut: () -> Unit,
-  onResetZoom: () -> Unit,
-  onToggleImmersive: () -> Unit,
-  onToggleAdBlock: () -> Unit,
-  onCopyUrl: () -> Unit,
-  onShare: () -> Unit,
-  onOpenExternal: () -> Unit,
+  actions: ArticleBarActions,
   modifier: Modifier = Modifier,
 ) {
   val host = UrlRouter.extractDisplayHost(state.url)
@@ -88,7 +95,7 @@ fun ArticleTopBar(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         IconButton(
-          onClick = onNavigateBackOrFeed,
+          onClick = actions.onNavigateBackOrFeed,
           modifier = Modifier.size(36.dp),
         ) {
           Icon(
@@ -113,6 +120,7 @@ fun ArticleTopBar(
           )
           if (host.isNotBlank()) {
             Row(
+              modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -123,39 +131,20 @@ fun ArticleTopBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
               )
               if (adBlockEnabled && state.blockedAdCount > 0) {
-                Text(
-                  text = "광고 ${state.blockedAdCount} 차단",
-                  fontSize = 10.sp,
-                  lineHeight = 12.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
+                StatusBadge(text = "광고 ${state.blockedAdCount} 차단")
               }
-              if (textZoom != 100) {
-                Text(
-                  text = "${textZoom}%",
-                  fontSize = 10.sp,
-                  lineHeight = 12.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
+              if (textZoom != AppPreferences.DEFAULT_TEXT_ZOOM) {
+                StatusBadge(text = "${textZoom}%", bold = true)
               }
             }
           }
         }
 
         IconButton(
-          onClick = onReload,
+          onClick = actions.onReload,
           enabled = hasUrl,
           modifier = Modifier.size(34.dp),
         ) {
@@ -167,7 +156,7 @@ fun ArticleTopBar(
         }
 
         IconButton(
-          onClick = onToggleImmersive,
+          onClick = actions.onToggleImmersive,
           enabled = hasUrl,
           modifier = Modifier.size(34.dp),
         ) {
@@ -191,133 +180,14 @@ fun ArticleTopBar(
             )
           }
 
-          DropdownMenu(
+          ArticleOverflowMenu(
             expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-          ) {
-            if (state.canGoForward) {
-              DropdownMenuItem(
-                text = { Text("앞으로 이동") },
-                leadingIcon = {
-                  Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                  )
-                },
-                onClick = {
-                  menuExpanded = false
-                  onForward()
-                },
-              )
-            }
-
-            DropdownMenuItem(
-              text = { Text("글자 크게 (${(textZoom + 10).coerceAtMost(140)}%)") },
-              enabled = textZoom < 140,
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.Rounded.TextIncrease,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-              },
-              onClick = {
-                onZoomIn()
-              },
-            )
-
-            DropdownMenuItem(
-              text = { Text("글자 작게 (${(textZoom - 10).coerceAtLeast(80)}%)") },
-              enabled = textZoom > 80,
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.Rounded.TextDecrease,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-              },
-              onClick = {
-                onZoomOut()
-              },
-            )
-
-            if (textZoom != 100) {
-              DropdownMenuItem(
-                text = { Text("글자 크기 기본값 (100%)") },
-                onClick = {
-                  menuExpanded = false
-                  onResetZoom()
-                },
-              )
-            }
-
-            DropdownMenuItem(
-              text = {
-                val statusLabel = if (adBlockEnabled) "켜짐" else "꺼짐"
-                Text("광고 차단 ($statusLabel)")
-              },
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.Rounded.Shield,
-                  contentDescription = null,
-                  tint = if (adBlockEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(18.dp),
-                )
-              },
-              onClick = {
-                menuExpanded = false
-                onToggleAdBlock()
-              },
-            )
-
-            HorizontalDivider()
-
-            DropdownMenuItem(
-              text = { Text("링크 복사") },
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.Rounded.ContentCopy,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-              },
-              onClick = {
-                menuExpanded = false
-                onCopyUrl()
-              },
-            )
-
-            DropdownMenuItem(
-              text = { Text("기사 공유") },
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.Rounded.Share,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-              },
-              onClick = {
-                menuExpanded = false
-                onShare()
-              },
-            )
-
-            DropdownMenuItem(
-              text = { Text("외부 브라우저로 열기") },
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                  contentDescription = null,
-                  modifier = Modifier.size(18.dp),
-                )
-              },
-              onClick = {
-                menuExpanded = false
-                onOpenExternal()
-              },
-            )
-          }
+            onDismiss = { menuExpanded = false },
+            canGoForward = state.canGoForward,
+            textZoom = textZoom,
+            adBlockEnabled = adBlockEnabled,
+            actions = actions,
+          )
         }
       }
 
@@ -335,5 +205,165 @@ fun ArticleTopBar(
         )
       }
     }
+  }
+}
+
+@Composable
+private fun StatusBadge(
+  text: String,
+  bold: Boolean = false,
+) {
+  Text(
+    text = text,
+    fontSize = 10.sp,
+    lineHeight = 12.sp,
+    fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+    color = MaterialTheme.colorScheme.primary,
+    maxLines = 1,
+    modifier = Modifier
+      .clip(RoundedCornerShape(4.dp))
+      .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f))
+      .padding(horizontal = 4.dp, vertical = 1.dp),
+  )
+}
+
+@Composable
+private fun ArticleOverflowMenu(
+  expanded: Boolean,
+  onDismiss: () -> Unit,
+  canGoForward: Boolean,
+  textZoom: Int,
+  adBlockEnabled: Boolean,
+  actions: ArticleBarActions,
+) {
+  val nextZoomIn = (textZoom + AppPreferences.TEXT_ZOOM_STEP).coerceAtMost(AppPreferences.MAX_TEXT_ZOOM)
+  val nextZoomOut = (textZoom - AppPreferences.TEXT_ZOOM_STEP).coerceAtLeast(AppPreferences.MIN_TEXT_ZOOM)
+
+  DropdownMenu(
+    expanded = expanded,
+    onDismissRequest = onDismiss,
+  ) {
+    if (canGoForward) {
+      DropdownMenuItem(
+        text = { Text("앞으로 이동") },
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+        },
+        onClick = {
+          onDismiss()
+          actions.onForward()
+        },
+      )
+    }
+
+    DropdownMenuItem(
+      text = { Text("글자 크게 (${nextZoomIn}%)") },
+      enabled = textZoom < AppPreferences.MAX_TEXT_ZOOM,
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.Rounded.TextIncrease,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+      },
+      onClick = actions.onZoomIn,
+    )
+
+    DropdownMenuItem(
+      text = { Text("글자 작게 (${nextZoomOut}%)") },
+      enabled = textZoom > AppPreferences.MIN_TEXT_ZOOM,
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.Rounded.TextDecrease,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+      },
+      onClick = actions.onZoomOut,
+    )
+
+    if (textZoom != AppPreferences.DEFAULT_TEXT_ZOOM) {
+      DropdownMenuItem(
+        text = { Text("글자 크기 기본값 (${AppPreferences.DEFAULT_TEXT_ZOOM}%)") },
+        onClick = {
+          onDismiss()
+          actions.onResetZoom()
+        },
+      )
+    }
+
+    DropdownMenuItem(
+      text = {
+        val statusLabel = if (adBlockEnabled) "켜짐" else "꺼짐"
+        Text("광고 차단 ($statusLabel)")
+      },
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.Rounded.Shield,
+          contentDescription = null,
+          tint = if (adBlockEnabled) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
+          modifier = Modifier.size(18.dp),
+        )
+      },
+      onClick = {
+        onDismiss()
+        actions.onToggleAdBlock()
+      },
+    )
+
+    HorizontalDivider()
+
+    DropdownMenuItem(
+      text = { Text("링크 복사") },
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.Rounded.ContentCopy,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+      },
+      onClick = {
+        onDismiss()
+        actions.onCopyUrl()
+      },
+    )
+
+    DropdownMenuItem(
+      text = { Text("기사 공유") },
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.Rounded.Share,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+      },
+      onClick = {
+        onDismiss()
+        actions.onShare()
+      },
+    )
+
+    DropdownMenuItem(
+      text = { Text("외부 브라우저로 열기") },
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+      },
+      onClick = {
+        onDismiss()
+        actions.onOpenExternal()
+      },
+    )
   }
 }

@@ -5,11 +5,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import androidx.core.net.toUri
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -37,23 +38,30 @@ data class WebViewPageState(
 object WebViewFactory {
 
   private const val TRANSIENT_POPUP_TIMEOUT_MS = 5_000L
+  private const val EARLY_COSMETIC_PROGRESS = 35
 
   fun createZNewsWebView(
     context: Context,
+    initialUrl: String = UrlRouter.ZNEWS_HOME_URL,
     onStateChanged: (WebViewPageState) -> Unit,
     onOpenArticle: (String) -> Unit,
+    onRenderProcessGone: () -> Unit = {},
   ): WebView {
     val webView = WebView(context)
-    configureBaseSettings(webView, enableThirdPartyCookies = false)
+    configureBaseSettings(
+      webView = webView,
+      enableThirdPartyCookies = false,
+      allowMixedContent = false,
+    )
 
     attachCommonClients(
       context = context,
       webView = webView,
-      initialState = WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL),
+      initialState = WebViewPageState(url = initialUrl),
       fallbackErrorMessage = "네트워크 연결을 확인해 주세요.",
       onStateChanged = onStateChanged,
       onOverrideUrl = { targetUrl -> handleZNewsNavigation(context, targetUrl, onOpenArticle) },
-      onPopupUrl = { popupUrl ->
+      onPopupUrl = { popupUrl, _ ->
         when (UrlRouter.routeFromZNews(popupUrl)) {
           ZNewsRoute.KEEP_IN_ZNEWS -> webView.loadUrl(popupUrl)
           ZNewsRoute.OPEN_IN_ARTICLE_VIEWER -> onOpenArticle(popupUrl)
@@ -61,19 +69,27 @@ object WebViewFactory {
           ZNewsRoute.BLOCK -> Unit
         }
       },
+      onRenderProcessGone = onRenderProcessGone,
     )
 
-    webView.loadUrl(UrlRouter.ZNEWS_HOME_URL)
+    webView.loadUrl(initialUrl)
     return webView
   }
 
   fun createArticleWebView(
     context: Context,
+    initialTextZoom: Int = 100,
     onStateChanged: (WebViewPageState) -> Unit,
     isAdBlockEnabled: () -> Boolean = { true },
+    onRenderProcessGone: () -> Unit = {},
   ): WebView {
     val webView = WebView(context)
-    configureBaseSettings(webView, enableThirdPartyCookies = true)
+    configureBaseSettings(
+      webView = webView,
+      enableThirdPartyCookies = true,
+      allowMixedContent = true,
+    )
+    webView.settings.textZoom = initialTextZoom
 
     attachCommonClients(
       context = context,
@@ -82,6 +98,7 @@ object WebViewFactory {
       fallbackErrorMessage = "기사를 불러올 수 없습니다.",
       onStateChanged = onStateChanged,
       isAdBlockEnabled = isAdBlockEnabled,
+      blockUnsolicitedPopups = true,
       onOverrideUrl = { targetUrl ->
         when (UrlRouter.routeFromArticleViewer(targetUrl)) {
           ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> false
@@ -92,13 +109,18 @@ object WebViewFactory {
           ArticleRoute.BLOCK -> true
         }
       },
-      onPopupUrl = { popupUrl ->
-        when (UrlRouter.routeFromArticleViewer(popupUrl)) {
-          ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> webView.loadUrl(popupUrl)
-          ArticleRoute.OPEN_EXTERNAL_INTENT -> launchExternalIntent(context, popupUrl)
-          ArticleRoute.BLOCK -> Unit
+      onPopupUrl = { popupUrl, recordBlockedAd ->
+        if (AdBlockEngine.shouldBlockPopup(popupUrl, isUserGesture = true, adBlockEnabled = isAdBlockEnabled())) {
+          recordBlockedAd()
+        } else {
+          when (UrlRouter.routeFromArticleViewer(popupUrl)) {
+            ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> webView.loadUrl(popupUrl)
+            ArticleRoute.OPEN_EXTERNAL_INTENT -> launchExternalIntent(context, popupUrl)
+            ArticleRoute.BLOCK -> Unit
+          }
         }
       },
+      onRenderProcessGone = onRenderProcessGone,
     )
 
     return webView
@@ -111,11 +133,16 @@ object WebViewFactory {
     fallbackErrorMessage: String,
     onStateChanged: (WebViewPageState) -> Unit,
     isAdBlockEnabled: () -> Boolean = { false },
+    blockUnsolicitedPopups: Boolean = false,
     onOverrideUrl: (String) -> Boolean,
-    onPopupUrl: (String) -> Unit,
+    onPopupUrl: (popupUrl: String, recordBlockedAd: () -> Unit) -> Unit,
+    onRenderProcessGone: () -> Unit,
   ) {
+    val mainHandler = Handler(Looper.getMainLooper())
     var state = initialState
     val blockedCounter = AtomicInteger(0)
+    val pageGeneration = AtomicInteger(0)
+    var cosmeticInjectedGeneration = -1
 
     fun publish(transform: (WebViewPageState) -> WebViewPageState) {
       state = transform(state).copy(
@@ -123,6 +150,15 @@ object WebViewFactory {
         canGoForward = webView.canGoForward(),
       )
       onStateChanged(state)
+    }
+
+    fun recordBlockedAdForGeneration(generation: Int) {
+      val count = blockedCounter.incrementAndGet()
+      mainHandler.post {
+        if (pageGeneration.get() == generation) {
+          publish { it.copy(blockedAdCount = count) }
+        }
+      }
     }
 
     webView.webViewClient = object : WebViewClient() {
@@ -135,8 +171,8 @@ object WebViewFactory {
         }
         val reqUrl = request.url?.toString().orEmpty()
         if (AdBlockEngine.shouldBlockUrl(reqUrl)) {
-          val count = blockedCounter.incrementAndGet()
-          view?.post { publish { it.copy(blockedAdCount = count) } }
+          val gen = pageGeneration.get()
+          recordBlockedAdForGeneration(gen)
           return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
         return super.shouldInterceptRequest(view, request)
@@ -151,10 +187,19 @@ object WebViewFactory {
       }
 
       override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+        pageGeneration.incrementAndGet()
         blockedCounter.set(0)
-        publish {
-          it.copy(
-            url = url ?: it.url,
+        cosmeticInjectedGeneration = -1
+        publish { current ->
+          val nextUrl = url ?: current.url
+          val nextTitle = if (!url.isNullOrBlank() && url != current.url) {
+            UrlRouter.extractDisplayHost(url)
+          } else {
+            current.title
+          }
+          current.copy(
+            url = nextUrl,
+            title = nextTitle,
             isLoading = true,
             blockedAdCount = 0,
             errorMessage = null,
@@ -164,6 +209,7 @@ object WebViewFactory {
 
       override fun onPageFinished(view: WebView?, url: String?) {
         if (isAdBlockEnabled()) {
+          cosmeticInjectedGeneration = pageGeneration.get()
           view?.evaluateJavascript(AdBlockEngine.COSMETIC_CLEANUP_JS, null)
         }
         publish {
@@ -181,20 +227,45 @@ object WebViewFactory {
         request: WebResourceRequest?,
         error: WebResourceError?,
       ) {
-        if (request?.isForMainFrame == true) {
-          publish {
-            it.copy(
-              isLoading = false,
-              errorMessage = error?.description?.toString()?.takeIf { d -> d.isNotBlank() }
-                ?: fallbackErrorMessage,
-            )
-          }
+        if (request?.isForMainFrame != true) return
+        val errorCode = error?.errorCode ?: -1
+        val description = error?.description?.toString()
+        if (WebViewErrorMapper.shouldIgnoreError(errorCode, description)) {
+          return
         }
+        val friendlyMessage = WebViewErrorMapper.mapErrorMessage(
+          errorCode = errorCode,
+          description = description,
+          fallbackMessage = fallbackErrorMessage,
+        )
+        publish {
+          it.copy(
+            isLoading = false,
+            errorMessage = friendlyMessage,
+          )
+        }
+      }
+
+      override fun onRenderProcessGone(
+        view: WebView?,
+        detail: RenderProcessGoneDetail?,
+      ): Boolean {
+        mainHandler.post { onRenderProcessGone() }
+        return true
       }
     }
 
     webView.webChromeClient = object : WebChromeClient() {
       override fun onProgressChanged(view: WebView?, newProgress: Int) {
+        val currentGen = pageGeneration.get()
+        if (
+          isAdBlockEnabled() &&
+          newProgress >= EARLY_COSMETIC_PROGRESS &&
+          cosmeticInjectedGeneration != currentGen
+        ) {
+          cosmeticInjectedGeneration = currentGen
+          view?.evaluateJavascript(AdBlockEngine.COSMETIC_CLEANUP_JS, null)
+        }
         publish { it.copy(progress = newProgress, isLoading = newProgress in 1..99) }
       }
 
@@ -210,7 +281,21 @@ object WebViewFactory {
         isUserGesture: Boolean,
         resultMsg: Message?,
       ): Boolean {
-        return interceptNewWindow(context, resultMsg, onPopupUrl)
+        val currentGen = pageGeneration.get()
+        if (
+          blockUnsolicitedPopups &&
+          AdBlockEngine.shouldBlockPopup(
+            popupUrl = null,
+            isUserGesture = isUserGesture,
+            adBlockEnabled = isAdBlockEnabled(),
+          )
+        ) {
+          recordBlockedAdForGeneration(currentGen)
+          return false
+        }
+        return interceptNewWindow(context, resultMsg) { popupUrl ->
+          onPopupUrl(popupUrl) { recordBlockedAdForGeneration(currentGen) }
+        }
       }
     }
   }
@@ -243,12 +328,17 @@ object WebViewFactory {
     val mainHandler = Handler(Looper.getMainLooper())
     var handled = false
     var destroyed = false
-    val transientWebView = WebView(context)
+    val transientWebView = WebView(context).apply {
+      settings.allowFileAccess = false
+      settings.allowContentAccess = false
+      settings.safeBrowsingEnabled = true
+    }
 
     fun disposeTransient() {
       if (destroyed) return
       destroyed = true
       transientWebView.stopLoading()
+      transientWebView.webViewClient = WebViewClient()
       transientWebView.destroy()
     }
 
@@ -285,7 +375,11 @@ object WebViewFactory {
   }
 
   @SuppressLint("SetJavaScriptEnabled")
-  private fun configureBaseSettings(webView: WebView, enableThirdPartyCookies: Boolean) {
+  private fun configureBaseSettings(
+    webView: WebView,
+    enableThirdPartyCookies: Boolean,
+    allowMixedContent: Boolean,
+  ) {
     webView.settings.apply {
       javaScriptEnabled = true
       domStorageEnabled = true
@@ -298,7 +392,11 @@ object WebViewFactory {
       allowFileAccess = false
       allowContentAccess = false
       safeBrowsingEnabled = true
-      mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+      mixedContentMode = if (allowMixedContent) {
+        WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+      } else {
+        WebSettings.MIXED_CONTENT_NEVER_ALLOW
+      }
     }
     CookieManager.getInstance().apply {
       setAcceptCookie(true)
@@ -306,8 +404,8 @@ object WebViewFactory {
     }
   }
 
-  fun launchExternalIntent(context: Context, rawUrl: String) {
-    try {
+  fun launchExternalIntent(context: Context, rawUrl: String): Boolean {
+    return try {
       val intent = if (rawUrl.startsWith("intent:", ignoreCase = true)) {
         Intent.parseUri(rawUrl, Intent.URI_INTENT_SCHEME).apply {
           // Mitigate intent redirection to private/internal components
@@ -316,14 +414,15 @@ object WebViewFactory {
           selector = null
         }
       } else {
-        Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))
+        Intent(Intent.ACTION_VIEW, rawUrl.toUri())
       }
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       context.startActivity(intent)
+      true
     } catch (_: ActivityNotFoundException) {
-      // No external app handles this scheme; fail silently.
+      false
     } catch (_: Exception) {
-      // Ignore malformed intent URIs.
+      false
     }
   }
 }

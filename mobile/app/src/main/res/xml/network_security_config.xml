@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- External news publishers occasionally serve legacy HTTP pages/assets -->
+    <base-config cleartextTrafficPermitted="true" />
+    <!-- Primary zNews origin must always use HTTPS -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">znews.zlog.pe.kr</domain>
+    </domain-config>
+</network-security-config>

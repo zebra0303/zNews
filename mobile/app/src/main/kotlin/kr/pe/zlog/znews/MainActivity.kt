@@ -4,12 +4,15 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kr.pe.zlog.znews.prefs.AppPreferences
 import kr.pe.zlog.znews.routing.AppTab
 import kr.pe.zlog.znews.routing.UrlRouter
 import kr.pe.zlog.znews.ui.ZNewsMobileApp
@@ -19,12 +22,15 @@ import kr.pe.zlog.znews.webview.WebViewPageState
 
 class MainActivity : ComponentActivity() {
 
-  private lateinit var zNewsWebView: WebView
-  private lateinit var articleWebView: WebView
+  private lateinit var preferences: AppPreferences
+
+  private var zNewsWebView by mutableStateOf<WebView?>(null)
+  private var articleWebView by mutableStateOf<WebView?>(null)
 
   private var currentTab by mutableStateOf(AppTab.ZNEWS)
   private var hasOpenedArticle by mutableStateOf(false)
-  private var adBlockEnabled by mutableStateOf(true)
+  private var adBlockEnabled by mutableStateOf(AppPreferences.DEFAULT_AD_BLOCK_ENABLED)
+  private var articleTextZoom by mutableIntStateOf(AppPreferences.DEFAULT_TEXT_ZOOM)
   private var zNewsState by mutableStateOf(WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL))
   private var articleState by mutableStateOf(WebViewPageState())
 
@@ -32,14 +38,67 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
 
-    articleWebView = WebViewFactory.createArticleWebView(
-      context = this,
-      onStateChanged = { nextState -> articleState = nextState },
-      isAdBlockEnabled = { adBlockEnabled },
-    )
+    preferences = AppPreferences(this)
+    adBlockEnabled = preferences.adBlockEnabled
+    articleTextZoom = preferences.articleTextZoom
 
-    zNewsWebView = WebViewFactory.createZNewsWebView(
+    articleWebView = buildArticleWebView()
+    zNewsWebView = buildZNewsWebView(UrlRouter.ZNEWS_HOME_URL)
+
+    setContent {
+      val currentZNews = zNewsWebView
+      val currentArticle = articleWebView
+      if (currentZNews != null && currentArticle != null) {
+        ZNewsTheme {
+          ZNewsMobileApp(
+            currentTab = currentTab,
+            zNewsWebView = currentZNews,
+            articleWebView = currentArticle,
+            zNewsState = zNewsState,
+            articleState = articleState,
+            hasOpenedArticle = hasOpenedArticle,
+            adBlockEnabled = adBlockEnabled,
+            articleTextZoom = articleTextZoom,
+            onSelectTab = { tab -> currentTab = tab },
+            onToggleAdBlock = {
+              val next = !adBlockEnabled
+              adBlockEnabled = next
+              preferences.adBlockEnabled = next
+              if (hasOpenedArticle && !currentArticle.url.isNullOrBlank()) {
+                currentArticle.reload()
+              }
+            },
+            onChangeArticleTextZoom = { nextZoom ->
+              val clamped = AppPreferences.clampTextZoom(nextZoom)
+              articleTextZoom = clamped
+              preferences.articleTextZoom = clamped
+              currentArticle.settings.textZoom = clamped
+            },
+            onRetryZNews = {
+              if (currentZNews.url.isNullOrBlank()) {
+                currentZNews.loadUrl(UrlRouter.ZNEWS_HOME_URL)
+              } else {
+                currentZNews.reload()
+              }
+            },
+            onRetryArticle = {
+              if (currentArticle.url.isNullOrBlank() && articleState.url.isNotBlank()) {
+                currentArticle.loadUrl(articleState.url)
+              } else {
+                currentArticle.reload()
+              }
+            },
+            onExitApp = { finish() },
+          )
+        }
+      }
+    }
+  }
+
+  private fun buildZNewsWebView(initialUrl: String): WebView {
+    return WebViewFactory.createZNewsWebView(
       context = this,
+      initialUrl = initialUrl,
       onStateChanged = { nextState -> zNewsState = nextState },
       onOpenArticle = { articleUrl ->
         hasOpenedArticle = true
@@ -49,65 +108,70 @@ class MainActivity : ComponentActivity() {
           isLoading = true,
           progress = 10,
         )
-        articleWebView.stopLoading()
-        articleWebView.loadUrl(articleUrl)
+        articleWebView?.apply {
+          stopLoading()
+          loadUrl(articleUrl)
+        }
         currentTab = AppTab.ARTICLE_VIEWER
       },
+      onRenderProcessGone = { recreateZNewsWebView() },
     )
+  }
 
-    setContent {
-      ZNewsTheme {
-        ZNewsMobileApp(
-          currentTab = currentTab,
-          zNewsWebView = zNewsWebView,
-          articleWebView = articleWebView,
-          zNewsState = zNewsState,
-          articleState = articleState,
-          hasOpenedArticle = hasOpenedArticle,
-          adBlockEnabled = adBlockEnabled,
-          onSelectTab = { tab -> currentTab = tab },
-          onToggleAdBlock = {
-            adBlockEnabled = !adBlockEnabled
-            if (hasOpenedArticle && !articleWebView.url.isNullOrBlank()) {
-              articleWebView.reload()
-            }
-          },
-          onRetryZNews = {
-            if (zNewsWebView.url.isNullOrBlank()) {
-              zNewsWebView.loadUrl(UrlRouter.ZNEWS_HOME_URL)
-            } else {
-              zNewsWebView.reload()
-            }
-          },
-          onRetryArticle = {
-            if (articleWebView.url.isNullOrBlank() && articleState.url.isNotBlank()) {
-              articleWebView.loadUrl(articleState.url)
-            } else {
-              articleWebView.reload()
-            }
-          },
-          onExitApp = { finish() },
-        )
-      }
+  private fun buildArticleWebView(): WebView {
+    return WebViewFactory.createArticleWebView(
+      context = this,
+      initialTextZoom = articleTextZoom,
+      onStateChanged = { nextState -> articleState = nextState },
+      isAdBlockEnabled = { adBlockEnabled },
+      onRenderProcessGone = { recreateArticleWebView() },
+    )
+  }
+
+  private fun recreateZNewsWebView() {
+    if (isFinishing || isDestroyed) return
+    val targetUrl = zNewsState.url.ifBlank { UrlRouter.ZNEWS_HOME_URL }
+    destroyWebViewSafely(zNewsWebView)
+    zNewsWebView = buildZNewsWebView(targetUrl)
+  }
+
+  private fun recreateArticleWebView() {
+    if (isFinishing || isDestroyed) return
+    val targetUrl = articleState.url
+    destroyWebViewSafely(articleWebView)
+    val recreated = buildArticleWebView()
+    articleWebView = recreated
+    if (hasOpenedArticle && targetUrl.isNotBlank()) {
+      recreated.loadUrl(targetUrl)
     }
   }
 
   override fun onResume() {
     super.onResume()
-    if (::zNewsWebView.isInitialized) zNewsWebView.onResume()
-    if (::articleWebView.isInitialized) articleWebView.onResume()
+    zNewsWebView?.onResume()
+    articleWebView?.onResume()
   }
 
   override fun onPause() {
-    if (::zNewsWebView.isInitialized) zNewsWebView.onPause()
-    if (::articleWebView.isInitialized) articleWebView.onPause()
+    zNewsWebView?.onPause()
+    articleWebView?.onPause()
     CookieManager.getInstance().flush()
     super.onPause()
   }
 
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= TRIM_MEMORY_BACKGROUND) {
+      zNewsWebView?.clearCache(false)
+      articleWebView?.clearCache(false)
+    }
+  }
+
   override fun onDestroy() {
-    destroyWebViewSafely(if (::zNewsWebView.isInitialized) zNewsWebView else null)
-    destroyWebViewSafely(if (::articleWebView.isInitialized) articleWebView else null)
+    destroyWebViewSafely(zNewsWebView)
+    destroyWebViewSafely(articleWebView)
+    zNewsWebView = null
+    articleWebView = null
     super.onDestroy()
   }
 
@@ -115,6 +179,8 @@ class MainActivity : ComponentActivity() {
     if (webView == null) return
     (webView.parent as? ViewGroup)?.removeView(webView)
     webView.stopLoading()
+    webView.webChromeClient = null
+    webView.webViewClient = WebViewClient()
     webView.destroy()
   }
 }
