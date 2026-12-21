@@ -16,12 +16,24 @@ const TOP_SLOTS_CAP = 10;
 const MAX_PER_ORIGIN_IN_TOP_SLOTS = 4;
 
 const COLD_START_SOURCE_ORDER: readonly ArticleSource[] = [
+  'korean-rss',
+  'global-rss',
   'google-news-ko',
   'hn',
   'quanta',
   'arxiv',
   'google-news-en',
+  'naver-news',
 ];
+
+function isWrapperNewsUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === 'news.google.com' || host.endsWith('.news.google.com');
+  } catch {
+    return false;
+  }
+}
 
 function normalizeTitleForDedup(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
@@ -62,13 +74,18 @@ export function deduplicateArticles(articles: Article[]): Article[] {
 
     if (existingIndex !== undefined) {
       const existing = deduped[existingIndex];
+      const existingIsWrapper = isWrapperNewsUrl(existing.url);
+      const incomingIsDirect = !isWrapperNewsUrl(article.url);
+      const preferIncomingBase = existingIsWrapper && incomingIsDirect;
+      const base = preferIncomingBase ? article : existing;
+      const other = preferIncomingBase ? existing : article;
+
       deduped[existingIndex] = {
-        ...existing,
-        summary:
-          article.summary.length > existing.summary.length ? article.summary : existing.summary,
-        keywords: mergeKeywords(existing.keywords, article.keywords),
+        ...base,
+        summary: other.summary.length > base.summary.length ? other.summary : base.summary,
+        keywords: mergeKeywords(base.keywords, other.keywords),
         originKeyword: existing.originKeyword ?? article.originKeyword,
-        imageUrl: existing.imageUrl ?? article.imageUrl,
+        imageUrl: base.imageUrl ?? other.imageUrl,
       };
       urlToIndex.set(canonUrl, existingIndex);
       if (hasDedupTitle) {

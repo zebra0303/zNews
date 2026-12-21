@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
-import type { ArticleLanguage, SearchFeedsResponse } from '@/domain/types';
+import type { Article, ArticleLanguage, SearchFeedsResponse } from '@/domain/types';
 import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
+import { applyCachedMetaToArticles } from '@/server/og-enricher';
 import { fetchGoogleNewsSearch } from '@/server/sources/google-news';
+import { fetchNaverNewsSearch, isNaverNewsConfigured } from '@/server/sources/naver-news';
 import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +13,8 @@ function isValidLanguage(value: string | null): value is ArticleLanguage {
 }
 
 /**
- * GET /api/feeds/search?q=...&lang=ko|en — Searches Google News RSS with validated query & language.
+ * GET /api/feeds/search?q=...&lang=ko|en — Searches Naver News API (for Korean when configured)
+ * with automatic fallback to Google News RSS, hydrated with SQLite metadata & keyword caches.
  */
 export async function GET(
   request: Request
@@ -36,8 +39,21 @@ export async function GET(
   }
 
   try {
-    const rawArticles = await fetchGoogleNewsSearch(query, langParam, bypassCache);
-    const articles = applyCachedKeywordsToArticles(rawArticles, getServerRepository());
+    let rawArticles: Article[] = [];
+    if (langParam === 'ko' && isNaverNewsConfigured()) {
+      try {
+        rawArticles = await fetchNaverNewsSearch(query, bypassCache);
+      } catch {
+        rawArticles = [];
+      }
+    }
+    if (rawArticles.length === 0) {
+      rawArticles = await fetchGoogleNewsSearch(query, langParam, bypassCache);
+    }
+
+    const repo = getServerRepository();
+    const withMeta = applyCachedMetaToArticles(rawArticles, repo);
+    const articles = applyCachedKeywordsToArticles(withMeta, repo);
     return NextResponse.json({
       query,
       lang: langParam,
@@ -47,7 +63,7 @@ export async function GET(
   } catch (error) {
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : 'Upstream Google News search failed',
+        error: error instanceof Error ? error.message : 'Upstream news search failed',
       },
       { status: 502 }
     );

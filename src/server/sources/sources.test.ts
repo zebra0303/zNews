@@ -4,12 +4,19 @@ import { TtlCache } from '@/server/ttl-cache';
 import { asArray, extractTextNode, fetchWithTimeout, safeIsoDate } from '@/server/xml-parser';
 import { fetchHackerNewsArticles, normalizeHackerNewsItem } from '@/server/sources/hacker-news';
 import { parseArxivXml } from '@/server/sources/arxiv';
+import {
+  GLOBAL_DIRECT_RSS_FEEDS,
+  KOREAN_DIRECT_RSS_FEEDS,
+  parseDirectRssXml,
+} from '@/server/sources/direct-rss';
 import { parseQuantaRssXml } from '@/server/sources/quanta';
 import {
   buildGoogleNewsSearchUrl,
   fetchDefaultKoreanTechArticles,
   parseGoogleNewsRssXml,
 } from '@/server/sources/google-news';
+import { inferKoreanPublisherLabel, parseNaverNewsJson } from '@/server/sources/naver-news';
+import { POST as enrichArticlesRoute } from '@/app/api/articles/enrich/route';
 import { GET as getDefaultFeeds } from '@/app/api/feeds/default/route';
 import { GET as getSearchFeeds } from '@/app/api/feeds/search/route';
 
@@ -227,6 +234,31 @@ describe('parseQuantaRssXml', () => {
     expect(articles[1].summary).toBe('Researchers uncovered an unexpected metabolic pathway.');
   });
 
+  it('strips WordPress trailer boilerplate and leaves summary empty instead of repeating title', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <item>
+    <title>Why Does Nature Rhyme?</title>
+    <link>https://www.quantamagazine.org/why-does-nature-rhyme/</link>
+    <category>Physics</category>
+    <description><![CDATA[Equations from disparate parts of physics resemble each other. <p>The post <a href="https://www.quantamagazine.org/why-does-nature-rhyme/">Why Does Nature Rhyme?</a> first appeared on <a href="https://www.quantamagazine.org">Quanta Magazine</a></p>]]></description>
+  </item>
+  <item>
+    <title>Title Only Article</title>
+    <link>https://www.quantamagazine.org/title-only/</link>
+    <category>Mathematics</category>
+    <description><![CDATA[Title Only Article]]></description>
+  </item>
+</channel></rss>`;
+
+    const articles = parseQuantaRssXml(xml);
+    expect(articles).toHaveLength(2);
+    expect(articles[0].summary).toBe(
+      'Equations from disparate parts of physics resemble each other.'
+    );
+    expect(articles[1].summary).toBe('');
+  });
+
   it('extracts imageUrl from media:content, media:thumbnail, enclosure, or HTML img safely', () => {
     const mediaXml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
@@ -316,7 +348,7 @@ describe('Google News RSS adapter', () => {
     expect(koArticles[0].source).toBe('google-news-ko');
     expect(koArticles[0].sourceLabel).toBe('전자신문');
     expect(koArticles[0].originKeyword).toBe('양자암호');
-    expect(koArticles[0].summary).toBe("전자신문 · '양자암호' 관련 최신 기사");
+    expect(koArticles[0].summary).toBe('');
     expect(koArticles[0].keywords[0]).toBe('양자암호');
     expect(koArticles[0].keywords.length).toBeLessThanOrEqual(6);
 
@@ -393,6 +425,168 @@ describe('Google News RSS adapter', () => {
     expect(articles).toHaveLength(1);
     expect(articles[0].imageUrl).toBe('https://cdn.example.com/gpu-thumb.jpg');
     expect(articles[0].summary).toBe('새로운 GPU가 전력 효율을 2배 높였습니다.');
+  });
+
+  it('strips self-title from Google News <ol><li> cluster descriptions and formats related coverage concisely', () => {
+    const clusterXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <item>
+    <title>차세대 배터리 전고체 양산 돌입 - 연합뉴스</title>
+    <link>https://news.google.com/rss/articles/cluster-1</link>
+    <pubDate>Mon, 21 Dec 2026 08:30:00 GMT</pubDate>
+    <description><![CDATA[<ol><li><a href="https://news.google.com/rss/articles/cluster-1">차세대 배터리 전고체 양산 돌입</a>&nbsp;<font>연합뉴스</font></li><li><a href="https://news.google.com/rss/articles/cluster-2">글로벌 전기차 업체들 전고체 도입 경쟁 가속</a>&nbsp;<font>매일경제</font></li><li><a href="https://news.google.com/rss/articles/cluster-3">국내 소재 기업 수혜 전망</a>&nbsp;<font>한국경제</font></li></ol>]]></description>
+    <source>연합뉴스</source>
+  </item>
+</channel></rss>`;
+
+    const articles = parseGoogleNewsRssXml(clusterXml, {
+      lang: 'ko',
+      category: 'general',
+      limit: 5,
+    });
+    expect(articles).toHaveLength(1);
+    expect(articles[0].summary).toBe(
+      '관련 보도: 글로벌 전기차 업체들 전고체 도입 경쟁 가속 (매일경제) 외 관련 보도 1건'
+    );
+    expect(articles[0].summary).not.toContain('차세대 배터리 전고체 양산 돌입');
+  });
+});
+
+describe('Direct official RSS feeds', () => {
+  it('parses Korean RSS 2.0 feeds with dateline cleanup and media:content thumbnails', () => {
+    const ynaSpec = KOREAN_DIRECT_RSS_FEEDS.find((f) => f.id === 'yna-all')!;
+    const ynaXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <item>
+      <title><![CDATA[국산 AI 가속기 차세대 모델 공개]]></title>
+      <link>https://www.yna.co.kr/view/AKR202612210001</link>
+      <pubDate>Mon, 21 Dec 2026 19:16:49 +0900</pubDate>
+      <description><![CDATA[(서울=연합뉴스) 김철수 기자 = 국내 반도체 기업이 전력 효율을 2배 높인 AI 가속기를 발표했다.]]></description>
+      <media:content url="https://img.yna.co.kr/photo/ai-chip.jpeg" type="image/jpeg" />
+    </item>
+  </channel>
+</rss>`;
+
+    const articles = parseDirectRssXml(ynaXml, ynaSpec);
+    expect(articles).toHaveLength(1);
+    expect(articles[0].source).toBe('korean-rss');
+    expect(articles[0].sourceLabel).toBe('연합뉴스');
+    expect(articles[0].imageUrl).toBe('https://img.yna.co.kr/photo/ai-chip.jpeg');
+    expect(articles[0].summary).toBe(
+      '국내 반도체 기업이 전력 효율을 2배 높인 AI 가속기를 발표했다.'
+    );
+  });
+
+  it('parses Atom feeds (GeekNews / The Verge) extracting alternate link, summary, and inline images', () => {
+    const vergeSpec = GLOBAL_DIRECT_RSS_FEEDS.find((f) => f.id === 'the-verge')!;
+    const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Next-Gen Display Tech Arrives</title>
+    <link rel="alternate" type="text/html" href="https://www.theverge.com/tech/display-2026" />
+    <published>2026-12-21T07:00:00Z</published>
+    <summary type="html"><![CDATA[MicroLED panels reach mainstream laptops with lower power draw.]]></summary>
+    <content type="html"><![CDATA[<figure><img alt="Panel" src="https://cdn.theverge.com/microled.jpg" /></figure>]]></content>
+  </entry>
+</feed>`;
+
+    const articles = parseDirectRssXml(atomXml, vergeSpec);
+    expect(articles).toHaveLength(1);
+    expect(articles[0].source).toBe('global-rss');
+    expect(articles[0].url).toBe('https://www.theverge.com/tech/display-2026');
+    expect(articles[0].imageUrl).toBe('https://cdn.theverge.com/microled.jpg');
+    expect(articles[0].summary).toBe(
+      'MicroLED panels reach mainstream laptops with lower power draw.'
+    );
+  });
+});
+
+describe('Naver News Search API adapter', () => {
+  it('prefers originallink, infers Korean publisher name, strips <b> tags, and suppresses title-duplicate summaries', () => {
+    const articles = parseNaverNewsJson(
+      {
+        items: [
+          {
+            title: '<b>인공지능</b> 반도체 신공정 공개',
+            originallink: 'https://www.etnews.com/202612210001',
+            link: 'https://n.news.naver.com/mnews/article/030/0001',
+            description: '국내 기업이 차세대 <b>인공지능</b> 가속기 생산에 돌입했다.',
+            pubDate: 'Mon, 21 Dec 2026 11:00:00 +0900',
+          },
+          {
+            title: '제목과 같은 요약 테스트',
+            originallink: 'https://www.yna.co.kr/view/AKR123',
+            description: '제목과 같은 요약 테스트',
+            pubDate: 'Mon, 21 Dec 2026 10:00:00 +0900',
+          },
+        ],
+      },
+      { originKeyword: '인공지능' }
+    );
+
+    expect(articles).toHaveLength(2);
+    expect(articles[0].url).toBe('https://www.etnews.com/202612210001');
+    expect(articles[0].source).toBe('naver-news');
+    expect(articles[0].sourceLabel).toBe('전자신문');
+    expect(articles[0].title).toBe('인공지능 반도체 신공정 공개');
+    expect(articles[0].summary).toBe('국내 기업이 차세대 인공지능 가속기 생산에 돌입했다.');
+    expect(articles[0].originKeyword).toBe('인공지능');
+    expect(articles[0].keywords).toContain('인공지능');
+
+    expect(articles[1].sourceLabel).toBe('연합뉴스');
+    expect(articles[1].summary).toBe('');
+    expect(inferKoreanPublisherLabel('https://www.hankyung.com/article/1')).toBe('한국경제');
+  });
+});
+
+describe('POST /api/articles/enrich', () => {
+  it('enriches eligible articles and returns only improved fields while skipping excluded hosts', async () => {
+    const externalUrl = 'https://enrich-route-test.example.com/news-1';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === externalUrl) {
+        return new Response(
+          '<html><head><meta property="og:image" content="https://cdn.example.com/news-1.jpg"><meta property="og:description" content="Enriched summary directly from publisher OpenGraph metadata."></head></html>',
+          { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const req = new NextRequest('http://localhost/api/articles/enrich', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        articles: [
+          {
+            id: 'art_enrich_route_1',
+            url: externalUrl,
+            title: 'Publisher Story',
+            summary: '',
+            source: 'korean-rss',
+            sourceLabel: '전자신문',
+          },
+          {
+            id: 'art_gnews_skip',
+            url: 'https://news.google.com/rss/articles/skip',
+            title: 'Google Wrapper',
+            summary: '',
+            source: 'google-news-ko',
+          },
+        ],
+      }),
+    });
+
+    const res = await enrichArticlesRoute(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.enriched.art_enrich_route_1).toEqual({
+      imageUrl: 'https://cdn.example.com/news-1.jpg',
+      summary: 'Enriched summary directly from publisher OpenGraph metadata.',
+    });
+    expect(data.enriched.art_gnews_skip).toBeUndefined();
   });
 });
 

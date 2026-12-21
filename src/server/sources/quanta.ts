@@ -2,6 +2,7 @@ import { extractKeywords } from '@/domain/keywords/extractor';
 import { stripHtmlAndDecode } from '@/domain/keywords/normalizer';
 import type { Article, ArticleCategory } from '@/domain/types';
 import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
+import { cleanQuantaBoilerplate, isDuplicateOrLowValueSummary } from '@/server/article-summary';
 import { TtlCache } from '@/server/ttl-cache';
 import {
   asArray,
@@ -42,10 +43,14 @@ export function parseQuantaRssXml(xml: string): Article[] {
 
     const rawContentEncoded = extractTextNode(item['content:encoded']);
     const rawDescription = extractTextNode(item.description);
-    const cleanDescription = stripHtmlAndDecode(rawDescription);
-    const summary = cleanDescription
-      ? truncateText(cleanDescription, QUANTA_SUMMARY_MAX_LEN)
-      : title;
+    const cleanDescription = cleanQuantaBoilerplate(stripHtmlAndDecode(rawDescription));
+    const hasUsefulSummary = !isDuplicateOrLowValueSummary(
+      cleanDescription,
+      title,
+      undefined,
+      'Quanta Magazine'
+    );
+    const summary = hasUsefulSummary ? truncateText(cleanDescription, QUANTA_SUMMARY_MAX_LEN) : '';
     const imageUrl = extractRssImageUrl(item, [rawContentEncoded, rawDescription]);
 
     const categories = asArray(item.category).map((cat) =>

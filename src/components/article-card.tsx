@@ -88,6 +88,15 @@ function collectUniqueKeywords(article: RankedArticle): string[] {
   return unique;
 }
 
+function isRedundantSummary(summary: string | undefined, title: string): boolean {
+  if (!summary) return true;
+  const trimmed = summary.trim();
+  if (!trimmed) return true;
+  const normSummary = trimmed.toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+  const normTitle = title.toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
+  return !normSummary || normSummary === normTitle;
+}
+
 export function ArticleCard({
   article,
   isLiked,
@@ -122,6 +131,10 @@ export function ArticleCard({
   );
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const showThumbnail = Boolean(safeImageUrl && failedImageUrl !== safeImageUrl);
+  const displaySummary = useMemo(
+    () => (isRedundantSummary(article.summary, article.title) ? '' : article.summary.trim()),
+    [article.summary, article.title]
+  );
   const categoryMeta = CATEGORY_META[article.category];
   const relativeTime = isHydrated ? formatRelativeTime(article.publishedAt) : '';
 
@@ -244,9 +257,9 @@ export function ArticleCard({
             )}
           </h3>
 
-          {article.summary && (
+          {displaySummary && (
             <p className="mt-1 line-clamp-2 text-[13px] leading-[1.5] text-zinc-600 dark:text-zinc-400">
-              {article.summary}
+              {displaySummary}
             </p>
           )}
         </div>

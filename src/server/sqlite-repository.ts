@@ -32,7 +32,15 @@ export const RETENTION_DAYS = 730;
 export const MAX_READ_ARTICLES = 5_000;
 export const MAX_DISMISSED_ARTICLES = 2_000;
 export const MAX_ARTICLE_KEYWORDS_CACHE = 5_000;
+export const MAX_ARTICLE_META_CACHE = 10_000;
 export const MAINTENANCE_WRITE_INTERVAL = 100;
+
+export interface CachedArticleMeta {
+  imageUrl?: string;
+  summary?: string;
+  status: 'ok' | 'empty';
+  updatedAt: number;
+}
 
 export interface MaintenanceReport {
   prunedAncientEvents: number;
@@ -182,6 +190,15 @@ export class SqliteNewsRepository implements NewsRepository {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_article_keywords_updated ON article_keywords(updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS article_meta (
+        article_id TEXT PRIMARY KEY,
+        image_url TEXT,
+        summary TEXT,
+        status TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_article_meta_updated ON article_meta(updated_at DESC);
     `);
   }
 
@@ -348,6 +365,15 @@ export class SqliteNewsRepository implements NewsRepository {
         )
         .run(MAX_ARTICLE_KEYWORDS_CACHE);
 
+      this.db
+        .prepare(
+          `DELETE FROM article_meta
+           WHERE article_id NOT IN (
+             SELECT article_id FROM article_meta ORDER BY updated_at DESC LIMIT ?
+           )`
+        )
+        .run(MAX_ARTICLE_META_CACHE);
+
       return {
         prunedAncientEvents,
         compactedSourceEvents: candidates.length,
@@ -464,6 +490,76 @@ export class SqliteNewsRepository implements NewsRepository {
            updated_at = excluded.updated_at`
       )
       .run(articleId, JSON.stringify(cleaned), source, Date.now());
+  }
+
+  getCachedArticleMeta(articleId: string): CachedArticleMeta | null {
+    const row = this.db
+      .prepare(
+        'SELECT image_url, summary, status, updated_at FROM article_meta WHERE article_id = ?'
+      )
+      .get(articleId) as
+      | { image_url: string | null; summary: string | null; status: string; updated_at: number }
+      | undefined;
+    if (!row) return null;
+    return {
+      ...(row.image_url ? { imageUrl: row.image_url } : {}),
+      ...(row.summary ? { summary: row.summary } : {}),
+      status: row.status === 'ok' ? 'ok' : 'empty',
+      updatedAt: row.updated_at,
+    };
+  }
+
+  getCachedArticleMetaBatch(articleIds: string[]): Map<string, CachedArticleMeta> {
+    const result = new Map<string, CachedArticleMeta>();
+    const uniqueIds = Array.from(new Set(articleIds.filter((id) => id.trim().length > 0)));
+    if (uniqueIds.length === 0) return result;
+
+    const placeholders = uniqueIds.map(() => '?').join(', ');
+    const rows = this.db
+      .prepare(
+        `SELECT article_id, image_url, summary, status, updated_at
+         FROM article_meta
+         WHERE article_id IN (${placeholders})`
+      )
+      .all(...uniqueIds) as unknown as Array<{
+      article_id: string;
+      image_url: string | null;
+      summary: string | null;
+      status: string;
+      updated_at: number;
+    }>;
+
+    for (const row of rows) {
+      result.set(row.article_id, {
+        ...(row.image_url ? { imageUrl: row.image_url } : {}),
+        ...(row.summary ? { summary: row.summary } : {}),
+        status: row.status === 'ok' ? 'ok' : 'empty',
+        updatedAt: row.updated_at,
+      });
+    }
+    return result;
+  }
+
+  setCachedArticleMeta(
+    articleId: string,
+    meta: { imageUrl?: string; summary?: string; status: 'ok' | 'empty' },
+    updatedAt: number = Date.now()
+  ): void {
+    const trimmedId = articleId.trim();
+    if (!trimmedId) return;
+    const imageUrl = meta.imageUrl?.trim() || null;
+    const summary = meta.summary?.trim() || null;
+    this.db
+      .prepare(
+        `INSERT INTO article_meta (article_id, image_url, summary, status, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(article_id) DO UPDATE SET
+           image_url = COALESCE(excluded.image_url, article_meta.image_url),
+           summary = COALESCE(excluded.summary, article_meta.summary),
+           status = excluded.status,
+           updated_at = excluded.updated_at`
+      )
+      .run(trimmedId, imageUrl, summary, meta.status, updatedAt);
   }
 
   async clearEvents(): Promise<void> {

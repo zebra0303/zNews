@@ -215,4 +215,32 @@ describe('SqliteNewsRepository', () => {
     expect(dismissed).toHaveLength(10);
     repo.close();
   });
+
+  it('persists article_meta thumbnail and summary cache across reopen and batch lookup', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'znews-sqlite-meta-'));
+    tempDirs.push(dir);
+    const dbPath = path.join(dir, 'meta.db');
+
+    const repo1 = new SqliteNewsRepository(dbPath);
+    repo1.setCachedArticleMeta('art_meta_1', {
+      imageUrl: 'https://cdn.example.com/m1.jpg',
+      summary: 'Cached summary for article 1',
+      status: 'ok',
+    });
+    repo1.setCachedArticleMeta('art_meta_2', {
+      status: 'empty',
+    });
+    repo1.close();
+
+    const repo2 = new SqliteNewsRepository(dbPath);
+    const single = repo2.getCachedArticleMeta('art_meta_1');
+    expect(single?.imageUrl).toBe('https://cdn.example.com/m1.jpg');
+    expect(single?.summary).toBe('Cached summary for article 1');
+    expect(single?.status).toBe('ok');
+
+    const batch = repo2.getCachedArticleMetaBatch(['art_meta_1', 'art_meta_2', 'missing']);
+    expect(batch.size).toBe(2);
+    expect(batch.get('art_meta_2')?.status).toBe('empty');
+    repo2.close();
+  });
 });

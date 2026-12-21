@@ -2,7 +2,15 @@ export type ArticleLanguage = 'ko' | 'en';
 
 export type ArticleCategory = 'tech' | 'science' | 'math' | 'general' | 'personalized';
 
-export type ArticleSource = 'hn' | 'arxiv' | 'quanta' | 'google-news-ko' | 'google-news-en';
+export type ArticleSource =
+  | 'hn'
+  | 'arxiv'
+  | 'quanta'
+  | 'google-news-ko'
+  | 'google-news-en'
+  | 'naver-news'
+  | 'korean-rss'
+  | 'global-rss';
 
 export interface Article {
   id: string;
@@ -100,6 +108,8 @@ export interface DefaultFeedsResponse {
     googleNewsKo: SourceStatus;
     googleNewsKoTop?: SourceStatus;
     googleNewsEnTop?: SourceStatus;
+    koreanRss?: SourceStatus;
+    globalRss?: SourceStatus;
   };
   fetchedAt: string;
 }

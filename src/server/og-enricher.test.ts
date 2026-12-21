@@ -1,10 +1,15 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Article } from '@/domain/types';
 import {
+  applyCachedMetaToArticles,
   enrichArticlesWithOpenGraph,
   isPublicHttpUrl,
   parseOpenGraphMeta,
 } from '@/server/og-enricher';
+import { SqliteNewsRepository } from '@/server/sqlite-repository';
 
 function makeArticle(overrides: Partial<Article> & Pick<Article, 'id' | 'url'>): Article {
   return {
@@ -126,6 +131,35 @@ describe('parseOpenGraphMeta', () => {
     expect(meta.description!.length).toBeLessThanOrEqual(240);
     expect(meta.description!.endsWith('…')).toBe(true);
   });
+
+  it('extracts og:image:secure_url, link image_src, JSON-LD, twitter:description, and falls back to lead paragraph when meta duplicates title', () => {
+    const ldHtml = `<html><head>
+      <link rel="image_src" href="/images/link-hero.png" />
+      <meta name="twitter:description" content="A detailed breakdown of kernel memory allocators in production." />
+    </head></html>`;
+    expect(parseOpenGraphMeta(ldHtml, 'https://sys.example.com/post')).toEqual({
+      imageUrl: 'https://sys.example.com/images/link-hero.png',
+      description: 'A detailed breakdown of kernel memory allocators in production.',
+    });
+
+    const jsonLdAndLeadHtml = `<html><head>
+      <meta property="og:description" content="차세대 광자 반도체 개발 성공" />
+      <script type="application/ld+json">
+        {"@context":"https://schema.org","@type":"NewsArticle","image":{"url":"https://img.example.com/photon.jpg"}}
+      </script>
+    </head><body>
+      <nav><p>구독 로그인 회원가입</p></nav>
+      <article>
+        <p>국내 연구진이 기존 실리콘 칩 대비 전력 소모를 90% 줄인 차세대 광자 반도체 소자를 구현했습니다.</p>
+      </article>
+    </body></html>`;
+
+    const meta = parseOpenGraphMeta(jsonLdAndLeadHtml, 'https://news.example.com/photon', {
+      title: '차세대 광자 반도체 개발 성공',
+    });
+    expect(meta.imageUrl).toBe('https://img.example.com/photon.jpg');
+    expect(meta.description).toContain('전력 소모를 90% 줄인 차세대 광자 반도체 소자');
+  });
 });
 
 describe('enrichArticlesWithOpenGraph', () => {
@@ -153,6 +187,7 @@ describe('enrichArticlesWithOpenGraph', () => {
       makeArticle({
         id: 'hn-has-img',
         url: 'https://og-test-enrich.example.com/already-has-img',
+        summary: 'Already has a complete descriptive summary and thumbnail image.',
         imageUrl: 'https://cdn.example.com/existing.jpg',
       }),
       makeArticle({ id: 'hn-yc', url: 'https://news.ycombinator.com/item?id=123' }),
@@ -177,7 +212,7 @@ describe('enrichArticlesWithOpenGraph', () => {
     expect(second[0].imageUrl).toBe('https://cdn.example.com/og-1.jpg');
   });
 
-  it('caps reads at 64 KB, skips non-HTML responses, blocks 302 redirects to private hosts, follows safe 301 redirects, enforces hop limit, and never throws on network failures', async () => {
+  it('caps reads at 192 KB, skips non-HTML responses, blocks 302 redirects to private hosts, follows safe 301 redirects, enforces hop limit, and never throws on network failures', async () => {
     const bigUrl = 'https://og-test-cap.example.com/huge-no-head-close';
     const binUrl = 'https://og-test-cap.example.com/image';
     const failUrl = 'https://og-test-cap.example.com/timeout';
@@ -197,10 +232,10 @@ describe('enrichArticlesWithOpenGraph', () => {
       if (url === bigUrl) {
         const earlyHead =
           '<html><head><meta property="og:image" content="https://cdn.example.com/early.jpg">';
-        const filler = 'z'.repeat(80 * 1024);
-        const after64Kb =
-          '<meta property="og:description" content="Should never be read because it sits past 64KB limit."></head>';
-        return streamResponse([earlyHead, filler, after64Kb]);
+        const filler = 'z'.repeat(210 * 1024);
+        const afterLimit =
+          '<meta property="og:description" content="Should never be read because it sits past 192KB limit."></head>';
+        return streamResponse([earlyHead, filler, afterLimit]);
       }
       if (url === binUrl) {
         return new Response('binary', { status: 200, headers: { 'content-type': 'image/png' } });
@@ -275,5 +310,51 @@ describe('enrichArticlesWithOpenGraph', () => {
     // Loop stops after 4 hops (5 requests total: step=0..step=4)
     expect(requestedUrls.filter((u) => u.startsWith(loopUrl))).toHaveLength(5);
     expect(fetchSpy).toHaveBeenCalledTimes(11);
+  });
+
+  it('persists enriched metadata to SQLite article_meta cache and hydrates subsequent feed loads without refetching', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'znews-og-sqlite-'));
+    const repo = new SqliteNewsRepository(path.join(dir, 'meta.db'));
+    try {
+      const targetUrl = 'https://sqlite-cache-test.example.com/story-42';
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(
+            '<html><head><meta property="og:image" content="https://cdn.example.com/story-42.webp"><meta property="og:description" content="Persistent OpenGraph summary stored in SQLite article_meta table."></head></html>',
+            { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }
+          )
+        );
+
+      const rawArticle = makeArticle({
+        id: 'art_sqlite_42',
+        url: targetUrl,
+        source: 'korean-rss',
+        sourceLabel: '전자신문',
+        summary: '',
+      });
+
+      const enriched = await enrichArticlesWithOpenGraph([rawArticle], { repo });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(enriched[0].imageUrl).toBe('https://cdn.example.com/story-42.webp');
+      expect(enriched[0].summary).toBe(
+        'Persistent OpenGraph summary stored in SQLite article_meta table.'
+      );
+
+      // Hydrating fresh RSS articles from SQLite cache needs zero network calls
+      const hydrated = applyCachedMetaToArticles([rawArticle], repo);
+      expect(hydrated[0].imageUrl).toBe('https://cdn.example.com/story-42.webp');
+      expect(hydrated[0].summary).toBe(
+        'Persistent OpenGraph summary stored in SQLite article_meta table.'
+      );
+
+      // Enriching again with repo hits SQLite cache without calling fetch
+      const secondRun = await enrichArticlesWithOpenGraph([rawArticle], { repo });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(secondRun[0].imageUrl).toBe('https://cdn.example.com/story-42.webp');
+    } finally {
+      repo.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

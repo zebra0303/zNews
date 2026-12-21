@@ -35,6 +35,7 @@ export function ZNewsApp() {
   const hydrate = useNewsStore((s) => s.hydrate);
   const syncFromServer = useNewsStore((s) => s.syncFromServer);
   const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
+  const enrichVisibleArticles = useNewsStore((s) => s.enrichVisibleArticles);
   const completeOnboarding = useNewsStore((s) => s.completeOnboarding);
   const reopenOnboarding = useNewsStore((s) => s.reopenOnboarding);
   const closeOnboarding = useNewsStore((s) => s.closeOnboarding);
@@ -136,6 +137,13 @@ export function ZNewsApp() {
     [activeKeywordFilter, setActiveKeywordFilter]
   );
 
+  const handleEnrichArticles = useCallback(
+    (articles: Parameters<typeof enrichVisibleArticles>[0]) => {
+      void enrichVisibleArticles(articles);
+    },
+    [enrichVisibleArticles]
+  );
+
   const sharedPanelProps = {
     keywordScores,
     mutedRules,
@@ -198,6 +206,7 @@ export function ZNewsApp() {
               void dismissArticle(article, quickExclusion)
             }
             onKeywordClick={handleKeywordClick}
+            onEnrichArticles={handleEnrichArticles}
           />
 
           <aside aria-label="관심사 및 설정" className="hidden lg:block">

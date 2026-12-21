@@ -905,4 +905,60 @@ describe('useNewsStore', () => {
     expect(getEventsSpy).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+
+  it('progressively enriches visible articles without duplicate requests per session', async () => {
+    const repo = new MemoryRepository();
+    const needsMeta = makeArticle({
+      id: 'rss-no-img',
+      title: '전자신문 반도체 신기술',
+      summary: '',
+      url: 'https://www.etnews.com/202612210001',
+      source: 'korean-rss',
+      sourceLabel: '전자신문',
+    });
+    const wrapperArticle = makeArticle({
+      id: 'gn-wrapper',
+      title: '구글 뉴스 래퍼 기사',
+      summary: '',
+      url: 'https://news.google.com/rss/articles/abc',
+      source: 'google-news-ko',
+    });
+
+    let enrichCalls = 0;
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([needsMeta, wrapperArticle]));
+      }
+      if (url.pathname === '/api/articles/enrich') {
+        enrichCalls += 1;
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          articles: Array<{ id: string }>;
+        };
+        expect(body.articles.map((a) => a.id)).toEqual(['rss-no-img']);
+        return jsonResponse({
+          enriched: {
+            'rss-no-img': {
+              imageUrl: 'https://cdn.etnews.com/thumb.jpg',
+              summary: '원문에서 보강된 핵심 리드문 요약입니다.',
+            },
+          },
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    await store.getState().hydrate();
+
+    const visible = store.getState().getVisibleArticles();
+    await store.getState().enrichVisibleArticles(visible);
+    // Calling again for same IDs must not re-fetch
+    await store.getState().enrichVisibleArticles(visible);
+
+    expect(enrichCalls).toBe(1);
+    const updated = store.getState().defaultArticles.find((a) => a.id === 'rss-no-img');
+    expect(updated?.imageUrl).toBe('https://cdn.etnews.com/thumb.jpg');
+    expect(updated?.summary).toBe('원문에서 보강된 핵심 리드문 요약입니다.');
+  });
 });

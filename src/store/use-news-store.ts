@@ -34,6 +34,36 @@ const CLICK_DEDUP_WINDOW_MS = 60_000;
 const DYNAMIC_CLIENT_TTL_MS = 5 * 60 * 1000;
 const MAX_DYNAMIC_CONCURRENCY = 4;
 const MAX_ONBOARDING_KEYWORDS = 10;
+const MAX_CLIENT_ENRICH_BATCH = 12;
+const CLIENT_ENRICH_EXCLUDED_HOSTS = ['news.google.com', 'news.ycombinator.com', 'arxiv.org'];
+const CLIENT_HN_STATS_RE = /^Hacker News · \d+ points · \d+ comments$/;
+
+function isClientEnrichableArticle(article: Article): boolean {
+  const needsImage = !article.imageUrl;
+  const trimmedSummary = article.summary.trim();
+  const needsSummary =
+    !trimmedSummary ||
+    (article.source === 'hn' &&
+      (trimmedSummary === 'Hacker News top story' || CLIENT_HN_STATS_RE.test(trimmedSummary)));
+  if (!needsImage && !needsSummary) return false;
+
+  try {
+    const parsed = new URL(article.url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+    if (
+      CLIENT_ENRICH_EXCLUDED_HOSTS.some(
+        (excluded) => host === excluded || host.endsWith(`.${excluded}`)
+      )
+    ) {
+      return false;
+    }
+    if (parsed.pathname.toLowerCase().endsWith('.pdf')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface StoreDeps {
   repository?: NewsRepository;
@@ -75,6 +105,7 @@ export interface NewsStoreState {
   loadDefaultFeeds: (bypassCache?: boolean) => Promise<void>;
   refreshAllFeeds: () => Promise<void>;
   syncDynamicFeeds: (bypassCache?: boolean) => Promise<void>;
+  enrichVisibleArticles: (articles: Article[]) => Promise<void>;
   completeOnboarding: (rawKeywords: string[]) => Promise<void>;
   reopenOnboarding: () => void;
   closeOnboarding: () => void;
@@ -237,6 +268,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
   const inFlightEntries = new Map<symbol, InFlightDynamicEntry>();
   const keyEpochs = new Map<string, number>();
+  const attemptedEnrichIds = new Set<string>();
   let storeEpoch = 0;
   let latestDefaultRequestId = 0;
   let hydratePromise: Promise<void> | null = null;
@@ -496,7 +528,86 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async refreshAllFeeds() {
+        attemptedEnrichIds.clear();
         await Promise.all([get().loadDefaultFeeds(true), get().syncDynamicFeeds(true)]);
+      },
+
+      async enrichVisibleArticles(articles: Article[]) {
+        const allPending: Article[] = [];
+        for (const article of articles) {
+          if (allPending.length >= MAX_CLIENT_ENRICH_BATCH * 2) break;
+          if (attemptedEnrichIds.has(article.id)) continue;
+          if (!isClientEnrichableArticle(article)) continue;
+          attemptedEnrichIds.add(article.id);
+          allPending.push(article);
+        }
+        if (allPending.length === 0) return;
+
+        for (let offset = 0; offset < allPending.length; offset += MAX_CLIENT_ENRICH_BATCH) {
+          const pending = allPending.slice(offset, offset + MAX_CLIENT_ENRICH_BATCH);
+          try {
+            const response = await fetcher('/api/articles/enrich', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                articles: pending.map((a) => ({
+                  id: a.id,
+                  url: a.url,
+                  title: a.title,
+                  summary: a.summary,
+                  source: a.source,
+                  sourceLabel: a.sourceLabel,
+                  imageUrl: a.imageUrl,
+                })),
+              }),
+            });
+            if (!response.ok) continue;
+
+            const payload = (await response.json()) as {
+              enriched?: Record<string, { imageUrl?: string; summary?: string }>;
+            };
+            const enrichedMap = payload?.enriched;
+            if (!enrichedMap || typeof enrichedMap !== 'object') continue;
+            const patchedIds = Object.keys(enrichedMap);
+            if (patchedIds.length === 0) continue;
+
+            const applyPatch = (item: Article): Article => {
+              const patch = enrichedMap[item.id];
+              if (!patch) return item;
+              const nextImageUrl = item.imageUrl ?? patch.imageUrl;
+              const nextSummary =
+                patch.summary &&
+                (!item.summary.trim() ||
+                  (item.source === 'hn' &&
+                    (item.summary.trim() === 'Hacker News top story' ||
+                      CLIENT_HN_STATS_RE.test(item.summary.trim()))))
+                  ? patch.summary
+                  : item.summary;
+              if (nextImageUrl === item.imageUrl && nextSummary === item.summary) {
+                return item;
+              }
+              return {
+                ...item,
+                summary: nextSummary,
+                ...(nextImageUrl ? { imageUrl: nextImageUrl } : {}),
+              };
+            };
+
+            set((state) => {
+              const defaultArticles = state.defaultArticles.map(applyPatch);
+              const dynamicArticlesByKey: NewsStoreState['dynamicArticlesByKey'] = {};
+              for (const [key, entry] of Object.entries(state.dynamicArticlesByKey)) {
+                dynamicArticlesByKey[key] = {
+                  ...entry,
+                  articles: entry.articles.map(applyPatch),
+                };
+              }
+              return { defaultArticles, dynamicArticlesByKey };
+            });
+          } catch {
+            // Non-fatal progressive enrichment error; keep RSS article data as-is.
+          }
+        }
       },
 
       async syncDynamicFeeds(bypassCache = false) {

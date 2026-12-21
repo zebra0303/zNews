@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { Article, DefaultFeedsResponse, SourceStatus } from '@/domain/types';
 import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
+import { applyCachedMetaToArticles } from '@/server/og-enricher';
 import { fetchArxivArticles } from '@/server/sources/arxiv';
+import {
+  fetchGlobalDirectRssArticles,
+  fetchKoreanDirectRssArticles,
+} from '@/server/sources/direct-rss';
 import {
   fetchDefaultEnglishTopHeadlines,
   fetchDefaultKoreanTechArticles,
@@ -34,13 +39,16 @@ function toSourceResult(settled: PromiseSettledResult<Article[]>): {
 }
 
 /**
- * GET /api/feeds/default — Aggregates all-category KR/EN top headlines alongside Hacker News, arXiv, Quanta Magazine, and Korean tech headlines.
+ * GET /api/feeds/default — Aggregates official KR/Global RSS feeds (with direct URLs, summaries, and thumbnails)
+ * alongside Google News headlines, Hacker News, arXiv, and Quanta Magazine, hydrated with SQLite caches.
  */
 export async function GET(request: Request): Promise<NextResponse<DefaultFeedsResponse>> {
   const { searchParams } = new URL(request.url);
   const bypassCache = searchParams.get('refresh') === '1';
 
   const [
+    koreanRssSettled,
+    globalRssSettled,
     googleKoTopSettled,
     googleEnTopSettled,
     googleKoSettled,
@@ -48,6 +56,8 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
     arxivSettled,
     quantaSettled,
   ] = await Promise.allSettled([
+    fetchKoreanDirectRssArticles(bypassCache),
+    fetchGlobalDirectRssArticles(bypassCache),
     fetchDefaultKoreanTopHeadlines(bypassCache),
     fetchDefaultEnglishTopHeadlines(bypassCache),
     fetchDefaultKoreanTechArticles(bypassCache),
@@ -56,6 +66,8 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
     fetchQuantaArticles(bypassCache),
   ]);
 
+  const koreanRss = toSourceResult(koreanRssSettled);
+  const globalRss = toSourceResult(globalRssSettled);
   const googleNewsKoTop = toSourceResult(googleKoTopSettled);
   const googleNewsEnTop = toSourceResult(googleEnTopSettled);
   const googleNewsKo = toSourceResult(googleKoSettled);
@@ -63,17 +75,21 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
   const arxiv = toSourceResult(arxivSettled);
   const quanta = toSourceResult(quantaSettled);
 
-  const mergedArticles = applyCachedKeywordsToArticles(
+  const repo = getServerRepository();
+  const mergedWithMeta = applyCachedMetaToArticles(
     [
+      ...koreanRss.articles,
+      ...globalRss.articles,
+      ...hn.articles,
+      ...quanta.articles,
       ...googleNewsKoTop.articles,
       ...googleNewsEnTop.articles,
       ...googleNewsKo.articles,
-      ...hn.articles,
       ...arxiv.articles,
-      ...quanta.articles,
     ],
-    getServerRepository()
+    repo
   );
+  const mergedArticles = applyCachedKeywordsToArticles(mergedWithMeta, repo);
 
   const body: DefaultFeedsResponse = {
     articles: mergedArticles,
@@ -84,6 +100,8 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
       googleNewsKo: googleNewsKo.status,
       googleNewsKoTop: googleNewsKoTop.status,
       googleNewsEnTop: googleNewsEnTop.status,
+      koreanRss: koreanRss.status,
+      globalRss: globalRss.status,
     },
     fetchedAt: new Date().toISOString(),
   };

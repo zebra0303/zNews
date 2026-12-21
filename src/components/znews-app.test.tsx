@@ -442,6 +442,41 @@ describe('ZNewsApp', () => {
     expect(cardWithImage.querySelector('img')).toBeNull();
   });
 
+  it('hides redundant summary text when summary matches the article title', () => {
+    const redundant = makeArticle({
+      id: 'redundant-summary',
+      title: '제목과 완전히 같은 요약 기사',
+      summary: '제목과 완전히 같은 요약 기사',
+    });
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [redundant],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([redundant]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const card = screen.getByText('제목과 완전히 같은 요약 기사').closest('article')!;
+    expect(card.querySelector('p')).toBeNull();
+  });
+
   it('marks an article with 조회됨 badge and data-read="true" immediately when clicked', async () => {
     const article = makeArticle({
       id: 'read-test',

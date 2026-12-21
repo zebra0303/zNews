@@ -2,6 +2,7 @@ import { extractKeywords } from '@/domain/keywords/extractor';
 import { stripHtmlAndDecode } from '@/domain/keywords/normalizer';
 import type { Article, ArticleCategory } from '@/domain/types';
 import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
+import { isDuplicateOrLowValueSummary } from '@/server/article-summary';
 import { TtlCache } from '@/server/ttl-cache';
 import {
   asArray,
@@ -86,7 +87,9 @@ export function parseArxivXml(xml: string): Article[] {
     if (!title) continue;
 
     const cleanSummary = stripHtmlAndDecode(extractTextNode(entry.summary));
-    const summary = cleanSummary ? truncateText(cleanSummary, ARXIV_SUMMARY_MAX_LEN) : title;
+    const summary = !isDuplicateOrLowValueSummary(cleanSummary, title)
+      ? truncateText(cleanSummary, ARXIV_SUMMARY_MAX_LEN)
+      : '';
 
     const primaryCat = resolvePrimaryCategory(entry);
     const category: ArticleCategory = primaryCat.startsWith('math.') ? 'math' : 'science';

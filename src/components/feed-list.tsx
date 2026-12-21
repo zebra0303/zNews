@@ -1,8 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, Bookmark, ChevronDown, FilterX, Search, X } from 'lucide-react';
-import type { DefaultFeedsResponse, FeedCategoryFilter, RankedArticle } from '@/domain/types';
+import type {
+  Article,
+  DefaultFeedsResponse,
+  FeedCategoryFilter,
+  RankedArticle,
+} from '@/domain/types';
 import type { QuickExclusionInput } from '@/store/use-news-store';
 import { ArticleCard } from './article-card';
 
@@ -27,6 +32,7 @@ export interface FeedListProps {
   onToggleBookmark: (article: RankedArticle) => void;
   onDismissArticle: (article: RankedArticle, quickExclusion?: QuickExclusionInput) => void;
   onKeywordClick: (keyword: string) => void;
+  onEnrichArticles?: (articles: Article[]) => void;
 }
 
 const SOURCE_LABELS: Record<keyof DefaultFeedsResponse['sourceStatuses'], string> = {
@@ -36,6 +42,8 @@ const SOURCE_LABELS: Record<keyof DefaultFeedsResponse['sourceStatuses'], string
   googleNewsKo: 'Google News KR 테크',
   googleNewsKoTop: 'Google News KR 종합',
   googleNewsEnTop: 'Google News Global 종합',
+  koreanRss: '국내 언론사 RSS',
+  globalRss: '글로벌 매체 RSS',
 };
 
 function FeedSkeleton() {
@@ -80,6 +88,7 @@ export function FeedList({
   onToggleBookmark,
   onDismissArticle,
   onKeywordClick,
+  onEnrichArticles,
 }: FeedListProps) {
   const filterScopeKey = `${selectedCategory}::${activeKeywordFilter ?? ''}`;
   const [pagingState, setPagingState] = useState({
@@ -91,6 +100,13 @@ export function FeedList({
     pagingState.scopeKey === filterScopeKey ? pagingState.visibleCount : FEED_PAGE_SIZE;
   const displayedArticles = articles.slice(0, visibleCount);
   const remainingCount = Math.max(0, articles.length - displayedArticles.length);
+
+  const displayedKey = displayedArticles.map((a) => a.id).join('|');
+  useEffect(() => {
+    if (!onEnrichArticles || displayedArticles.length === 0) return;
+    onEnrichArticles(displayedArticles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayedKey, onEnrichArticles]);
 
   const failedSources = sourceStatuses
     ? (

@@ -6,6 +6,7 @@ import {
 } from '@/domain/keywords/normalizer';
 import type { Article, ArticleCategory, ArticleLanguage } from '@/domain/types';
 import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
+import { isDuplicateOrLowValueSummary } from '@/server/article-summary';
 import { TtlCache } from '@/server/ttl-cache';
 import {
   asArray,
@@ -48,51 +49,45 @@ export function buildGoogleNewsSearchUrl(query: string, lang: ArticleLanguage): 
   return `https://news.google.com/rss/search?q=${encoded}&hl=en-US&gl=US&ceid=US:en`;
 }
 
-function normalizeComparableText(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
-}
-
-function isDuplicateTitleDescription(
-  description: string,
+function extractClusterRelatedSummary(
+  rawHtml: string,
   cleanTitle: string,
-  publisher?: string,
-  sourceLabel?: string
-): boolean {
-  if (!description) return true;
+  lang: ArticleLanguage
+): string | null {
+  if (!/<li\b/i.test(rawHtml)) return null;
 
-  const descNorm = normalizeComparableText(description);
-  const titleNorm = normalizeComparableText(cleanTitle);
-  if (!descNorm || descNorm === titleNorm) return true;
+  const related: Array<{ headline: string; publisher?: string }> = [];
+  for (const liMatch of rawHtml.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const liBody = liMatch[1];
+    const anchorMatch = liBody.match(/<a\b[^>]*>([\s\S]*?)<\/a>/i);
+    const fontMatch = liBody.match(/<font\b[^>]*>([\s\S]*?)<\/font>/i);
 
-  let stripped = description;
-  for (const part of [cleanTitle, publisher, sourceLabel]) {
-    if (part) {
-      stripped = stripped.split(part).join(' ');
-    }
-  }
-  const remainderNorm = normalizeComparableText(stripped);
-  return remainderNorm.length === 0;
-}
+    const rawHeadline = anchorMatch
+      ? stripHtmlAndDecode(anchorMatch[1])
+      : stripHtmlAndDecode(liBody);
+    const { cleanTitle: itemHeadline, publisher: suffixPub } = stripPublisherSuffix(rawHeadline);
+    const itemPublisher = fontMatch ? stripHtmlAndDecode(fontMatch[1]) : suffixPub;
 
-function buildFallbackSummary(
-  sourceLabel: string,
-  lang: ArticleLanguage,
-  category: ArticleCategory,
-  originKeyword?: string
-): string {
-  if (originKeyword) {
-    return lang === 'ko'
-      ? `${sourceLabel} · '${originKeyword}' 관련 최신 기사`
-      : `${sourceLabel} · Latest coverage on "${originKeyword}"`;
+    if (!itemHeadline) continue;
+    // Skip the article's own headline and non-article "View Full Coverage" links
+    if (/^(?:view full coverage|전체\s*보도\s*보기)$/i.test(itemHeadline)) continue;
+    if (isDuplicateOrLowValueSummary(itemHeadline, cleanTitle, itemPublisher)) continue;
+
+    related.push({ headline: itemHeadline, publisher: itemPublisher || undefined });
   }
-  if (category === 'general') {
-    return lang === 'ko'
-      ? `${sourceLabel} · 주요 종합 뉴스 헤드라인`
-      : `${sourceLabel} · Top global news headline`;
-  }
-  return lang === 'ko'
-    ? `${sourceLabel} · 주요 기술·과학 헤드라인`
-    : `${sourceLabel} · Top technology headline`;
+
+  if (related.length === 0) return '';
+
+  const first = related[0];
+  const pubSuffix = first.publisher ? ` (${first.publisher})` : '';
+  const moreSuffix =
+    related.length > 1
+      ? lang === 'ko'
+        ? ` 외 관련 보도 ${related.length - 1}건`
+        : ` (+${related.length - 1} related)`
+      : '';
+  const prefix = lang === 'ko' ? '관련 보도: ' : 'Related: ';
+  return truncateText(`${prefix}${first.headline}${pubSuffix}${moreSuffix}`, DESCRIPTION_MAX_LEN);
 }
 
 /**
@@ -125,11 +120,21 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
 
     const rawContentEncoded = extractTextNode(item['content:encoded']);
     const rawDescriptionNode = extractTextNode(item.description);
+    const clusterSummary = extractClusterRelatedSummary(
+      rawDescriptionNode,
+      cleanTitle,
+      options.lang
+    );
     const rawDesc = stripHtmlAndDecode(rawDescriptionNode);
-    const duplicated = isDuplicateTitleDescription(rawDesc, cleanTitle, publisher, sourceLabel);
-    const summary = duplicated
-      ? buildFallbackSummary(sourceLabel, options.lang, options.category, originTrimmed)
-      : truncateText(rawDesc, DESCRIPTION_MAX_LEN);
+    const duplicated =
+      clusterSummary !== null ||
+      isDuplicateOrLowValueSummary(rawDesc, cleanTitle, publisher, sourceLabel);
+    const summary =
+      clusterSummary !== null
+        ? clusterSummary
+        : duplicated
+          ? ''
+          : truncateText(rawDesc, DESCRIPTION_MAX_LEN);
     const imageUrl = extractRssImageUrl(item, [rawContentEncoded, rawDescriptionNode]);
 
     const extracted = extractKeywords({
