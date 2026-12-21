@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import type { FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
 import { useNewsStore } from '@/store/use-news-store';
 import { FeedList } from './feed-list';
 import { HeaderBar } from './header-bar';
@@ -9,7 +10,12 @@ import { InterestPanel } from './interest-panel';
 import { MobileInterestDrawer } from './mobile-interest-drawer';
 import { OnboardingModal } from './onboarding-modal';
 
-export function ZNewsApp() {
+export interface ZNewsAppProps {
+  initialSortOrder?: FeedSortOrder;
+  initialLanguage?: FeedLanguageFilter;
+}
+
+export function ZNewsApp({ initialSortOrder, initialLanguage }: ZNewsAppProps = {}) {
   const isHydrated = useNewsStore((s) => s.isHydrated);
   const events = useNewsStore((s) => s.events);
   const readArticleIds = useNewsStore((s) => s.readArticleIds);
@@ -144,11 +150,16 @@ export function ZNewsApp() {
     [enrichVisibleArticles]
   );
 
+  const effectiveLanguage = isHydrated ? selectedLanguage : (initialLanguage ?? selectedLanguage);
+  const effectiveSortOrder = isHydrated
+    ? selectedSortOrder
+    : (initialSortOrder ?? selectedSortOrder);
+
   const sharedPanelProps = {
     keywordScores,
     mutedRules,
     settings,
-    selectedLanguage,
+    selectedLanguage: effectiveLanguage,
     activeKeywordFilter,
     eventsCount: events.length,
     exclusionRulesCount: exclusionRules.length,
@@ -170,8 +181,8 @@ export function ZNewsApp() {
     <div className="min-h-dvh bg-zinc-50 text-zinc-900 dark:bg-[#0b0b0e] dark:text-zinc-100">
       <HeaderBar
         selectedCategory={selectedCategory}
-        selectedLanguage={selectedLanguage}
-        selectedSortOrder={selectedSortOrder}
+        selectedLanguage={effectiveLanguage}
+        selectedSortOrder={effectiveSortOrder}
         bookmarkCount={bookmarks.length}
         interestCount={keywordScores.length}
         activeDynamicQueries={activeDynamicQueries}

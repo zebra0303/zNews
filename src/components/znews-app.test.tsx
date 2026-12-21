@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LANGUAGE_COOKIE_NAME, SORT_ORDER_COOKIE_NAME } from '@/domain/preferences-cookie';
 import type { Article, DefaultFeedsResponse, SearchFeedsResponse } from '@/domain/types';
 import { DEFAULT_USER_SETTINGS } from '@/repositories/types';
 import { useNewsStore } from '@/store/use-news-store';
@@ -71,6 +72,8 @@ function toRequestUrl(input: RequestInfo | URL): string {
 describe('ZNewsApp', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    document.cookie = `${SORT_ORDER_COOKIE_NAME}=; Path=/; Max-Age=0`;
+    document.cookie = `${LANGUAGE_COOKIE_NAME}=; Path=/; Max-Age=0`;
   });
 
   afterEach(() => {
@@ -475,6 +478,67 @@ describe('ZNewsApp', () => {
 
     const card = screen.getByText('제목과 완전히 같은 요약 기사').closest('article')!;
     expect(card.querySelector('p')).toBeNull();
+  });
+
+  it('persists sort order and language header filters in cookies and restores them on hydrate', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(toRequestUrl(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([]));
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    const { unmount } = render(<ZNewsApp />);
+
+    fireEvent.click(screen.getByRole('button', { name: '최신순' }));
+    fireEvent.click(screen.getByRole('button', { name: '한국어' }));
+
+    expect(document.cookie).toContain('znews_sort=latest');
+    expect(document.cookie).toContain('znews_lang=ko');
+    unmount();
+
+    // Simulate reopening page in a fresh unhydrated state
+    useNewsStore.setState({
+      isHydrated: false,
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+    });
+
+    render(<ZNewsApp initialSortOrder="latest" initialLanguage="ko" />);
+
+    expect(screen.getByRole('button', { name: '최신순' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '한국어' })).toHaveAttribute('aria-pressed', 'true');
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().isHydrated).toBe(true);
+    });
+    expect(useNewsStore.getState().selectedSortOrder).toBe('latest');
+    expect(useNewsStore.getState().selectedLanguage).toBe('ko');
   });
 
   it('marks an article with 조회됨 badge and data-read="true" immediately when clicked', async () => {

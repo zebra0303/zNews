@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import { extractKeywords } from '@/domain/keywords/extractor';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import {
+  readHeaderPreferencesCookie,
+  writeLanguageCookie,
+  writeSortOrderCookie,
+} from '@/domain/preferences-cookie';
 import { rankAndBlendArticles } from '@/domain/scoring/feed-ranker';
 import {
   EVENT_WEIGHTS,
@@ -447,8 +452,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
             await enqueueMutation(async () => {
               const repo = await getRepo();
               const snapshot = await loadSnapshotFromRepo(repo);
+              const cookiePrefs = readHeaderPreferencesCookie();
 
-              set({
+              set((state) => ({
                 isHydrated: true,
                 events: snapshot.events,
                 readArticleIds: snapshot.readArticleIds,
@@ -457,8 +463,10 @@ export function createNewsStore(deps: StoreDeps = {}) {
                 exclusionRules: snapshot.exclusionRules,
                 dismissedArticleIds: snapshot.dismissedArticleIds,
                 settings: snapshot.settings,
+                selectedLanguage: cookiePrefs.language ?? state.selectedLanguage,
+                selectedSortOrder: cookiePrefs.sortOrder ?? state.selectedSortOrder,
                 ...computeAffinityState(snapshot.events, snapshot.rules, snapshot.settings, now()),
-              });
+              }));
             });
 
             await Promise.all([get().loadDefaultFeeds(false), get().syncDynamicFeeds(false)]);
@@ -1331,11 +1339,13 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       setSelectedLanguage(language: FeedLanguageFilter) {
+        writeLanguageCookie(language);
         set({ selectedLanguage: language });
         void get().syncDynamicFeeds(false);
       },
 
       setSelectedSortOrder(sortOrder: FeedSortOrder) {
+        writeSortOrderCookie(sortOrder);
         set({ selectedSortOrder: sortOrder });
       },
 

@@ -2,6 +2,7 @@ package kr.pe.zlog.znews
 
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
   override fun onPause() {
     if (::zNewsWebView.isInitialized) zNewsWebView.onPause()
     if (::articleWebView.isInitialized) articleWebView.onPause()
+    CookieManager.getInstance().flush()
     super.onPause()
   }
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Sleek rounded geometric 'z' monogram centered inside the 66dp safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41.5,39.5h24c2.4,0 3.7,2.8 2.1,4.7L50.8,63.5h14.7c2.1,0 3.8,1.7 3.8,3.8s-1.7,3.8 -3.8,3.8h-24c-2.4,0 -3.7,-2.8 -2.1,-4.7l16.8,-19.3H41.5c-2.1,0 -3.8,-1.7 -3.8,-3.8s1.7,-3.8 3.8,-3.8z" />
+    <!-- 4-point AI spark star accent at upper-right -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M71.5,31.5 L73.1,35.4 L77,37 L73.1,38.6 L71.5,42.5 L69.9,38.6 L66,37 L69.9,35.4 Z" />
+</vector>
