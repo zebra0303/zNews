@@ -75,7 +75,7 @@ export const KOREAN_DIRECT_RSS_FEEDS: readonly DirectRssFeedSpec[] = [
     sourceLabel: 'GeekNews',
     category: 'tech',
     language: 'ko',
-    limit: 10,
+    limit: 20,
   },
   {
     id: 'etnews-it',
