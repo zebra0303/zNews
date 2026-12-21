@@ -696,7 +696,67 @@ describe('ZNewsApp', () => {
     await waitFor(() => {
       expect(useNewsStore.getState().isAuthenticated).toBe(true);
       expect(dialog).not.toHaveAttribute('open');
+      // Pending like action is automatically replayed after login
+      expect(
+        useNewsStore
+          .getState()
+          .events.some((e) => e.articleId === 'auth-test-1' && e.type === 'like')
+      ).toBe(true);
     });
     expect(within(header).getByRole('button', { name: '로그아웃' })).toBeInTheDocument();
+  });
+
+  it('filters visible articles live via the feed search bar and clears cleanly', async () => {
+    const articles = [
+      makeArticle({
+        id: 'search-a',
+        title: '엔비디아 차세대 AI 가속기 공개',
+        sourceLabel: '전자신문',
+        keywords: ['엔비디아'],
+      }),
+      makeArticle({
+        id: 'search-b',
+        title: '우주망원경으로 관측한 외계 행성',
+        sourceLabel: 'Quanta Magazine',
+        keywords: ['우주망원경'],
+      }),
+    ];
+
+    useNewsStore.setState({
+      isHydrated: true,
+      authEnabled: false,
+      isAuthenticated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: articles,
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse(articles).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp />);
+
+    const searchInput = screen.getByLabelText('피드 내 기사 검색');
+    fireEvent.change(searchInput, { target: { value: '엔비디아' } });
+
+    expect(screen.getByText('엔비디아 차세대 AI 가속기 공개')).toBeInTheDocument();
+    expect(screen.queryByText('우주망원경으로 관측한 외계 행성')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '검색어 지우기' }));
+    expect(screen.getByText('우주망원경으로 관측한 외계 행성')).toBeInTheDocument();
   });
 });

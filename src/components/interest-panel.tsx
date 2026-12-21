@@ -10,6 +10,7 @@ import {
   selectDynamicQuerySpecs,
 } from '@/domain/scoring/time-decay';
 import type { FeedLanguageFilter, KeywordRule, KeywordScore, UserSettings } from '@/domain/types';
+import { parseKeywordInputList } from '@/store/store-helpers';
 
 export interface InterestPanelProps {
   keywordScores: KeywordScore[];
@@ -77,10 +78,7 @@ export function InterestPanel({
   const normalizedFilter = activeKeywordFilter ? normalizeKeyword(activeKeywordFilter) : null;
 
   const submitManualKeywords = async () => {
-    const parts = manualInput
-      .split(/[,\n，]+/)
-      .map((item) => item.trim())
-      .filter((item) => normalizeKeyword(item).length >= 2);
+    const parts = parseKeywordInputList(manualInput);
     if (parts.length === 0) return;
 
     setManualInput('');
@@ -129,7 +127,7 @@ export function InterestPanel({
             onChange={(e) => setManualInput(e.target.value)}
             onKeyDown={handleManualKeyDown}
             placeholder="관심 키워드 추가 (예: 아이폰18, GPT-5)"
-            className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-stone-50 px-3 py-1.5 text-xs text-stone-900 placeholder:text-stone-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
           />
           <button
             type="submit"
@@ -251,11 +249,11 @@ export function InterestPanel({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
+      <section className="rounded-xl border border-zinc-200/90 bg-white p-4 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
         <div className="mb-2 flex items-center justify-between">
           <label
             htmlFor={sliderId}
-            className="text-sm font-bold tracking-tight text-stone-900 dark:text-zinc-100"
+            className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100"
           >
             시간 감쇠 반감기 (H)
           </label>
@@ -275,13 +273,13 @@ export function InterestPanel({
           className="w-full cursor-pointer"
         />
 
-        <div className="mt-1 flex justify-between text-[10px] tabular-nums text-stone-500 dark:text-zinc-400">
+        <div className="mt-1 flex justify-between text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
           <span>{MIN_HALF_LIFE_DAYS}일 (빠른 반영)</span>
           <span>{MAX_HALF_LIFE_DAYS}일 (장기 취향)</span>
         </div>
 
-        <div className="mt-3 rounded-xl bg-stone-50 px-3 py-2 text-[11px] text-stone-600 dark:bg-zinc-950/70 dark:text-zinc-400">
-          <p className="font-mono font-medium text-stone-800 dark:text-zinc-200">
+        <div className="mt-3 rounded-xl bg-zinc-50 px-3 py-2 text-[11px] text-zinc-600 dark:bg-zinc-950/70 dark:text-zinc-400">
+          <p className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
             Score = Σ w · 0.5^(Δt / H)
           </p>
           <p className="mt-1 tabular-nums">
@@ -291,9 +289,9 @@ export function InterestPanel({
         </div>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/90">
+      <section className="space-y-3 rounded-xl border border-zinc-200/90 bg-white p-4 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-stone-700 dark:text-zinc-300">제외 규칙 요약</span>
+          <span className="font-semibold text-zinc-700 dark:text-zinc-300">제외 규칙 요약</span>
           <Link
             href="/admin"
             className="font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
@@ -301,13 +299,13 @@ export function InterestPanel({
             규칙 관리
           </Link>
         </div>
-        <p className="text-xs tabular-nums text-stone-500 dark:text-zinc-400">
+        <p className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
           활성 제외 규칙{' '}
-          <strong className="font-semibold text-stone-800 dark:text-zinc-200">
+          <strong className="font-semibold text-zinc-800 dark:text-zinc-200">
             {exclusionRulesCount}개
           </strong>{' '}
           · 숨긴 기사{' '}
-          <strong className="font-semibold text-stone-800 dark:text-zinc-200">
+          <strong className="font-semibold text-zinc-800 dark:text-zinc-200">
             {dismissedCount}건
           </strong>
         </p>
@@ -315,7 +313,7 @@ export function InterestPanel({
         <button
           type="button"
           onClick={onReopenOnboarding}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
         >
           <Sparkles
             className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300"

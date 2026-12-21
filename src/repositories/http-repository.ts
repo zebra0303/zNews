@@ -8,6 +8,15 @@ import type {
 } from '@/domain/types';
 import type { NewsRepository, NewsStateSnapshot } from './types';
 
+export class AuthRequiredError extends Error {
+  readonly status = 401;
+
+  constructor(message = '관리자 로그인이 필요합니다.') {
+    super(message);
+    this.name = 'AuthRequiredError';
+  }
+}
+
 export class HttpNewsRepository implements NewsRepository {
   constructor(
     private readonly endpoint: string = '/api/state',
@@ -31,6 +40,9 @@ export class HttpNewsRepository implements NewsRepository {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (res.status === 401) {
+      throw new AuthRequiredError();
+    }
     if (!res.ok) {
       throw new Error(`State mutation failed (HTTP ${res.status})`);
     }

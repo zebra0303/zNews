@@ -1,0 +1,182 @@
+'use client';
+
+import { RotateCcw, ShieldBan } from 'lucide-react';
+import { useId, useState } from 'react';
+import { MAX_HALF_LIFE_DAYS, MIN_HALF_LIFE_DAYS } from '@/domain/scoring/time-decay';
+import type { KeywordRule, UserSettings } from '@/domain/types';
+
+export interface AlgorithmSettingsSectionProps {
+  settings: UserSettings;
+  eventsCount: number;
+  mutedRules: KeywordRule[];
+  dismissedCount: number;
+  onChangeHalfLifeDays: (days: number) => Promise<void>;
+  onUnmuteKeyword: (keyword: string) => Promise<void>;
+  onClearDismissedArticles: () => Promise<void>;
+  onResetHistory: () => Promise<void>;
+}
+
+export function AlgorithmSettingsSection({
+  settings,
+  eventsCount,
+  mutedRules,
+  dismissedCount,
+  onChangeHalfLifeDays,
+  onUnmuteKeyword,
+  onClearDismissedArticles,
+  onResetHistory,
+}: AlgorithmSettingsSectionProps) {
+  const headingId = useId();
+  const halfLifeSliderId = useId();
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  const handleConfirmReset = async () => {
+    await onResetHistory();
+    setConfirmingReset(false);
+  };
+
+  return (
+    <section aria-labelledby={headingId}>
+      <h2
+        id={headingId}
+        className="mb-3 text-base font-bold tracking-tight text-zinc-950 dark:text-white"
+      >
+        알고리즘 &amp; 차단/숨김 관리
+      </h2>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <label
+              htmlFor={halfLifeSliderId}
+              className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100"
+            >
+              시간 감쇠 반감기 (H)
+            </label>
+            <span className="text-xs font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
+              {settings.halfLifeDays}일
+            </span>
+          </div>
+
+          <input
+            id={halfLifeSliderId}
+            type="range"
+            min={MIN_HALF_LIFE_DAYS}
+            max={MAX_HALF_LIFE_DAYS}
+            step={1}
+            value={settings.halfLifeDays}
+            onChange={(e) => void onChangeHalfLifeDays(Number(e.target.value))}
+            className="w-full cursor-pointer"
+          />
+
+          <div className="mt-1 flex justify-between text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
+            <span>{MIN_HALF_LIFE_DAYS}일 (빠른 반영)</span>
+            <span>{MAX_HALF_LIFE_DAYS}일 (장기 취향)</span>
+          </div>
+
+          <div className="mt-3 rounded-xl bg-zinc-50 px-3 py-2.5 text-[11px] text-zinc-600 dark:bg-zinc-950/70 dark:text-zinc-400">
+            <p className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
+              Score = Σ w · 0.5^(Δt / H)
+            </p>
+            <p className="mt-1 tabular-nums">
+              누적 상호작용 <strong className="font-semibold">{eventsCount}건</strong> · 최대 동적
+              검색 <strong className="font-semibold">{settings.maxDynamicKeywords}개</strong>
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+              <ShieldBan className="h-4 w-4 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
+              차단된 키워드 (뮤트)
+            </h3>
+            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+              {mutedRules.length}개
+            </span>
+          </div>
+
+          {mutedRules.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-zinc-200 bg-zinc-50/50 px-3 py-5 text-center text-xs text-zinc-500 dark:border-zinc-700 dark:bg-zinc-950/40 dark:text-zinc-400">
+              차단(뮤트)된 키워드가 없습니다.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {mutedRules.map((rule) => (
+                <button
+                  key={rule.keyword}
+                  type="button"
+                  onClick={() => void onUnmuteKeyword(rule.keyword)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:border-indigo-400/60 dark:hover:text-indigo-300"
+                >
+                  <span>{rule.displayLabel}</span>
+                  <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-300">
+                    복원
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-zinc-200/90 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
+          <div>
+            <h3 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+              숨긴 기사 및 기록 관리
+            </h3>
+            <p className="mt-1.5 text-xs tabular-nums text-zinc-600 dark:text-zinc-400">
+              숨긴 기사{' '}
+              <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                {dismissedCount}건
+              </strong>
+            </p>
+            <button
+              type="button"
+              disabled={dismissedCount === 0}
+              onClick={() => void onClearDismissedArticles()}
+              className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-800 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              숨긴 기사 모두 복원
+            </button>
+          </div>
+
+          <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800">
+            {!confirmingReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(true)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-zinc-500 transition-colors hover:bg-rose-50 hover:text-rose-700 dark:text-zinc-400 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                관심 기록 초기화
+              </button>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-400/30 dark:bg-rose-500/10">
+                <p className="text-[11px] leading-relaxed font-medium text-rose-800 dark:text-rose-200">
+                  북마크는 유지됩니다. 클릭·좋아요·감점 기록을 초기화할까요?
+                </p>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmReset()}
+                    className="flex-1 rounded-lg bg-rose-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 dark:bg-rose-500 dark:hover:bg-rose-400"
+                  >
+                    초기화 확인
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingReset(false)}
+                    className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    취소
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, Bookmark, ChevronDown, FilterX, Search, X } from 'lucide-react';
 import type {
   Article,
@@ -20,11 +20,13 @@ export interface FeedListProps {
   defaultError: string | null;
   selectedCategory: FeedCategoryFilter;
   activeKeywordFilter: string | null;
+  searchQuery?: string;
   isHydrated: boolean;
   likedIds: Set<string>;
   bookmarkedIds: Set<string>;
   readIds: Set<string>;
   onClearKeywordFilter: () => void;
+  onSearchQueryChange?: (query: string) => void;
   onRetry: () => void;
   onReopenOnboarding: () => void;
   onArticleClick: (article: RankedArticle) => void;
@@ -52,16 +54,16 @@ function FeedSkeleton() {
       {[0, 1, 2].map((idx) => (
         <div
           key={idx}
-          className="animate-pulse rounded-2xl border border-stone-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+          className="animate-pulse rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
         >
           <div className="mb-3 flex gap-2">
-            <div className="h-4 w-20 rounded-full bg-stone-200 dark:bg-zinc-800" />
-            <div className="h-4 w-12 rounded-full bg-stone-200 dark:bg-zinc-800" />
+            <div className="h-4 w-20 rounded-full bg-zinc-200 dark:bg-zinc-800" />
+            <div className="h-4 w-12 rounded-full bg-zinc-200 dark:bg-zinc-800" />
           </div>
-          <div className="h-5 w-4/5 rounded-md bg-stone-200 dark:bg-zinc-800" />
+          <div className="h-5 w-4/5 rounded-md bg-zinc-200 dark:bg-zinc-800" />
           <div className="mt-3 space-y-2">
-            <div className="h-3.5 w-full rounded bg-stone-100 dark:bg-zinc-800/70" />
-            <div className="h-3.5 w-2/3 rounded bg-stone-100 dark:bg-zinc-800/70" />
+            <div className="h-3.5 w-full rounded bg-zinc-100 dark:bg-zinc-800/70" />
+            <div className="h-3.5 w-2/3 rounded bg-zinc-100 dark:bg-zinc-800/70" />
           </div>
         </div>
       ))}
@@ -76,11 +78,13 @@ export function FeedList({
   defaultError,
   selectedCategory,
   activeKeywordFilter,
+  searchQuery = '',
   isHydrated,
   likedIds,
   bookmarkedIds,
   readIds,
   onClearKeywordFilter,
+  onSearchQueryChange,
   onRetry,
   onReopenOnboarding,
   onArticleClick,
@@ -90,7 +94,10 @@ export function FeedList({
   onKeywordClick,
   onEnrichArticles,
 }: FeedListProps) {
-  const filterScopeKey = `${selectedCategory}::${activeKeywordFilter ?? ''}`;
+  const searchInputId = useId();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const trimmedSearch = searchQuery.trim();
+  const filterScopeKey = `${selectedCategory}::${activeKeywordFilter ?? ''}::${trimmedSearch}`;
   const [pagingState, setPagingState] = useState({
     scopeKey: filterScopeKey,
     visibleCount: FEED_PAGE_SIZE,
@@ -108,6 +115,27 @@ export function FeedList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedKey, onEnrichArticles]);
 
+  useEffect(() => {
+    if (!onSearchQueryChange) return;
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [onSearchQueryChange]);
+
   const failedSources = sourceStatuses
     ? (
         Object.entries(sourceStatuses) as Array<
@@ -120,6 +148,50 @@ export function FeedList({
 
   return (
     <section aria-label="뉴스 피드" className="min-w-0 space-y-2.5 sm:space-y-3">
+      {onSearchQueryChange && (
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <label htmlFor={searchInputId} className="sr-only">
+              피드 내 기사 검색
+            </label>
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchInputRef}
+              id={searchInputId}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => onSearchQueryChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && searchQuery) {
+                  e.preventDefault();
+                  onSearchQueryChange('');
+                }
+              }}
+              placeholder="피드 내 검색 (제목, 요약, 언론사, 키워드 · 단축키 /)"
+              className="w-full rounded-xl border border-zinc-200/90 bg-white py-2 pr-8 pl-8.5 text-xs text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.02)] placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none sm:text-[13px] dark:border-zinc-800/90 dark:bg-zinc-900/90 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchQueryChange('')}
+                aria-label="검색어 지우기"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {!isLoadingDefault && (
+            <span className="shrink-0 rounded-lg bg-zinc-100 px-2.5 py-2 text-[11px] font-semibold tabular-nums text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
+              {articles.length}건
+            </span>
+          )}
+        </div>
+      )}
+
       {activeKeywordFilter && (
         <div className="flex items-center justify-between gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/90 px-3 py-2 text-xs sm:text-sm dark:border-indigo-400/30 dark:bg-indigo-500/15">
           <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-100">
@@ -173,47 +245,60 @@ export function FeedList({
       {isLoadingDefault && articles.length === 0 ? (
         <FeedSkeleton />
       ) : articles.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-stone-300 bg-white px-6 py-12 text-center dark:border-zinc-700 dark:bg-zinc-900/60">
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center dark:border-zinc-700 dark:bg-zinc-900/60">
           {selectedCategory === 'bookmarks' ? (
             <Bookmark
-              className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500"
+              className="mx-auto mb-3 h-8 w-8 text-zinc-400 dark:text-zinc-500"
               aria-hidden="true"
             />
           ) : (
             <FilterX
-              className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500"
+              className="mx-auto mb-3 h-8 w-8 text-zinc-400 dark:text-zinc-500"
               aria-hidden="true"
             />
           )}
-          <h2 className="text-base font-bold text-stone-900 dark:text-zinc-100">
-            {selectedCategory === 'bookmarks'
-              ? '저장한 북마크가 아직 없습니다'
-              : activeKeywordFilter
-                ? '선택한 키워드와 일치하는 기사가 없습니다'
-                : selectedCategory === 'personalized'
-                  ? '아직 맞춤 추천 기사가 없습니다'
-                  : '표시할 기사가 없습니다'}
+          <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+            {trimmedSearch
+              ? `"${trimmedSearch}"와 일치하는 기사가 없습니다`
+              : selectedCategory === 'bookmarks'
+                ? '저장한 북마크가 아직 없습니다'
+                : activeKeywordFilter
+                  ? '선택한 키워드와 일치하는 기사가 없습니다'
+                  : selectedCategory === 'personalized'
+                    ? '아직 맞춤 추천 기사가 없습니다'
+                    : '표시할 기사가 없습니다'}
           </h2>
-          <p className="mx-auto mt-1.5 max-w-md text-sm text-stone-500 dark:text-zinc-400">
-            {selectedCategory === 'bookmarks'
-              ? '마음에 드는 기사에서 북마크 버튼을 눌러 나중에 다시 읽어 보세요.'
-              : activeKeywordFilter
-                ? '필터를 해제하면 전체 최신 피드를 다시 확인할 수 있습니다.'
-                : selectedCategory === 'personalized'
-                  ? '관심 키워드를 추가하거나 기사를 클릭·좋아요하면 맞춤 추천이 바로 채워집니다.'
-                  : '잠시 후 새로고침하거나 언어·카테고리 필터를 변경해 보세요.'}
+          <p className="mx-auto mt-1.5 max-w-md text-sm text-zinc-500 dark:text-zinc-400">
+            {trimmedSearch
+              ? '다른 검색어를 입력하거나 검색어를 지워 전체 피드를 확인해 보세요.'
+              : selectedCategory === 'bookmarks'
+                ? '마음에 드는 기사에서 북마크 버튼을 눌러 나중에 다시 읽어 보세요.'
+                : activeKeywordFilter
+                  ? '필터를 해제하면 전체 최신 피드를 다시 확인할 수 있습니다.'
+                  : selectedCategory === 'personalized'
+                    ? '관심 키워드를 추가하거나 기사를 클릭·좋아요하면 맞춤 추천이 바로 채워집니다.'
+                    : '잠시 후 새로고침하거나 언어·카테고리 필터를 변경해 보세요.'}
           </p>
           <div className="mt-5 flex justify-center gap-2">
+            {trimmedSearch && onSearchQueryChange && (
+              <button
+                type="button"
+                onClick={() => onSearchQueryChange('')}
+                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300"
+              >
+                검색어 지우기
+              </button>
+            )}
             {activeKeywordFilter && (
               <button
                 type="button"
                 onClick={onClearKeywordFilter}
-                className="rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white hover:bg-stone-700 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300"
+                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300"
               >
                 필터 해제
               </button>
             )}
-            {selectedCategory === 'personalized' && (
+            {!trimmedSearch && selectedCategory === 'personalized' && (
               <button
                 type="button"
                 onClick={onReopenOnboarding}
@@ -222,13 +307,14 @@ export function FeedList({
                 관심 키워드 설정
               </button>
             )}
-            {!activeKeywordFilter &&
+            {!trimmedSearch &&
+              !activeKeywordFilter &&
               selectedCategory !== 'bookmarks' &&
               selectedCategory !== 'personalized' && (
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
                 >
                   새로고침
                 </button>
@@ -262,7 +348,7 @@ export function FeedList({
                     visibleCount: visibleCount + FEED_PAGE_SIZE,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-5 py-2.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
                 <ChevronDown className="h-4 w-4" aria-hidden="true" />더 보기 (남은 {remainingCount}
                 건)

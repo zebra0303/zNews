@@ -14,6 +14,7 @@ import {
 import { POST as loginRoute } from '@/app/api/auth/login/route';
 import { POST as logoutRoute } from '@/app/api/auth/logout/route';
 import { GET as sessionRoute } from '@/app/api/auth/session/route';
+import { POST as keywordExtractRoute } from '@/app/api/keywords/extract/route';
 import { POST as statePostRoute } from '@/app/api/state/route';
 
 const ORIGINAL_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -136,5 +137,14 @@ describe('auth & state route protection', () => {
     );
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.cookies.get(SESSION_COOKIE_NAME)?.maxAge).toBe(0);
+
+    const unauthExtractRes = await keywordExtractRoute(
+      new NextRequest('http://localhost/api/keywords/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'AI Chip Breakthrough' }),
+      })
+    );
+    expect(unauthExtractRes.status).toBe(401);
   });
 });

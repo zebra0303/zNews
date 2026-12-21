@@ -1,8 +1,9 @@
 'use client';
 
 import { Plus, Sparkles, X } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useId, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import { useNativeDialog } from '@/hooks/use-native-dialog';
 
 const MAX_KEYWORDS = 10;
 
@@ -66,8 +67,6 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
   const titleId = useId();
   const descriptionId = useId();
   const inputId = useId();
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const isOpenRef = useRef(isOpen);
 
   const [selectedKeywords, setSelectedKeywords] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
@@ -85,54 +84,11 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
     }
   }
 
-  useEffect(() => {
-    isOpenRef.current = isOpen;
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen) {
-      if (!dialog.open) {
-        if (typeof dialog.showModal === 'function') {
-          dialog.showModal();
-        } else {
-          dialog.setAttribute('open', '');
-        }
-      }
-    } else if (dialog.open) {
-      if (typeof dialog.close === 'function') {
-        dialog.close();
-      } else {
-        dialog.removeAttribute('open');
-      }
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype) {
-      return;
-    }
-
-    const handleBackdropClick = (event: MouseEvent) => {
-      if (event.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      const clickedOutside =
-        event.clientX < rect.left ||
-        event.clientX > rect.right ||
-        event.clientY < rect.top ||
-        event.clientY > rect.bottom;
-      if (clickedOutside && isOpenRef.current) {
-        void onDismiss();
-      }
-    };
-
-    dialog.addEventListener('click', handleBackdropClick);
-    return () => dialog.removeEventListener('click', handleBackdropClick);
-  }, [onDismiss]);
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen,
+    onDismiss,
+    canDismiss: !isSubmitting,
+  });
 
   const commitDraft = () => {
     const candidates = splitKeywordInput(draft);
@@ -216,19 +172,8 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (isOpenRef.current) {
-          void onDismiss();
-        }
-      }}
-      onClose={() => {
-        if (isOpenRef.current) {
-          void onDismiss();
-        }
-      }}
-      {...({ closedby: 'any' } as Record<string, string>)}
-      className="m-auto w-[min(92vw,36rem)] max-h-[90dvh] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-0 text-stone-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+      {...dialogProps}
+      className="m-auto w-[min(92vw,36rem)] max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
     >
       <div className="flex flex-col">
         <div className="flex items-start justify-between gap-4 border-b border-stone-200 px-6 py-5 dark:border-zinc-800">

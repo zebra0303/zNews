@@ -66,7 +66,11 @@ export async function createDefaultRepository(): Promise<NewsRepository> {
       if (isSnapshotEmpty(serverSnapshot)) {
         const localSnapshot = await readLocalIndexedDbSnapshot();
         if (localSnapshot) {
-          await httpRepo.importSnapshot(localSnapshot);
+          try {
+            await httpRepo.importSnapshot(localSnapshot);
+          } catch {
+            // Keep server repository connected even if migration requires login (401).
+          }
         }
       }
       return httpRepo;

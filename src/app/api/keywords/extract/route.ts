@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { extractArticleKeywordsWithAI } from '@/server/ai-keyword-extractor';
+import { attachSlidingSessionCookieIfNeeded, getAuthStatusFromRequest } from '@/server/auth';
 import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,14 @@ interface ExtractRequestBody {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = getAuthStatusFromRequest(request);
+  if (auth.authEnabled && !auth.authenticated) {
+    return NextResponse.json(
+      { error: '관리자 로그인이 필요합니다.', code: 'AUTH_REQUIRED' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
   let body: ExtractRequestBody;
   try {
     body = (await request.json()) as ExtractRequestBody;
@@ -41,9 +50,10 @@ export async function POST(request: NextRequest) {
       { repo: getServerRepository() }
     );
 
-    return NextResponse.json(result, {
+    const response = NextResponse.json(result, {
       headers: { 'Cache-Control': 'no-store' },
     });
+    return attachSlidingSessionCookieIfNeeded(request, response);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Keyword extraction failed.' },

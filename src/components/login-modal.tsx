@@ -1,7 +1,8 @@
 'use client';
 
 import { Eye, EyeOff, Loader2, Lock, X } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useId, useRef, useState } from 'react';
+import { useNativeDialog } from '@/hooks/use-native-dialog';
 
 export interface LoginModalProps {
   isOpen: boolean;
@@ -14,7 +15,6 @@ export function LoginModal({ isOpen, message, onLogin, onClose }: LoginModalProp
   const titleId = useId();
   const descriptionId = useId();
   const passwordInputId = useId();
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const [password, setPassword] = useState('');
@@ -22,35 +22,22 @@ export function LoginModal({ isOpen, message, onLogin, onClose }: LoginModalProp
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (isOpen) {
-      if (!dialog.open) {
-        if (typeof dialog.showModal === 'function') {
-          dialog.showModal();
-        } else {
-          dialog.setAttribute('open', '');
-        }
-      }
-      requestAnimationFrame(() => inputRef.current?.focus());
-    } else if (dialog.open) {
-      if (typeof dialog.close === 'function') {
-        dialog.close();
-      } else {
-        dialog.removeAttribute('open');
-      }
-    }
-  }, [isOpen]);
-
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     if (isSubmitting) return;
     setPassword('');
     setShowPassword(false);
     setError(null);
     onClose();
-  };
+  }, [isSubmitting, onClose]);
+
+  const { dialogRef, dialogProps } = useNativeDialog({
+    isOpen,
+    onDismiss: handleClose,
+    canDismiss: !isSubmitting,
+    onAfterOpen: () => {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    },
+  });
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -75,15 +62,7 @@ export function LoginModal({ isOpen, message, onLogin, onClose }: LoginModalProp
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      onCancel={(event) => {
-        event.preventDefault();
-        handleClose();
-      }}
-      onClick={(event) => {
-        if (event.target === dialogRef.current) {
-          handleClose();
-        }
-      }}
+      {...dialogProps}
       className="m-auto w-[min(92vw,400px)] rounded-2xl border border-zinc-200/90 bg-white p-0 text-zinc-900 shadow-2xl backdrop:bg-zinc-950/60 backdrop:backdrop-blur-xs dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
     >
       <div className="p-5 sm:p-6">

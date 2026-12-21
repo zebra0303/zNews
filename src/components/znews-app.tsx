@@ -10,6 +10,7 @@ import { InterestPanel } from './interest-panel';
 import { LoginModal } from './login-modal';
 import { MobileInterestDrawer } from './mobile-interest-drawer';
 import { OnboardingModal } from './onboarding-modal';
+import { ToastBanner } from './toast-banner';
 
 export interface ZNewsAppProps {
   initialSortOrder?: FeedSortOrder;
@@ -44,12 +45,14 @@ export function ZNewsApp({
   const selectedLanguage = useNewsStore((s) => s.selectedLanguage);
   const selectedSortOrder = useNewsStore((s) => s.selectedSortOrder);
   const activeKeywordFilter = useNewsStore((s) => s.activeKeywordFilter);
+  const searchQuery = useNewsStore((s) => s.searchQuery);
   const showOnboardingOverride = useNewsStore((s) => s.showOnboardingOverride);
   const authEnabled = useNewsStore((s) => s.authEnabled);
   const isAuthenticated = useNewsStore((s) => s.isAuthenticated);
   const authResolved = useNewsStore((s) => s.authResolved);
   const isLoginModalOpen = useNewsStore((s) => s.isLoginModalOpen);
   const loginModalMessage = useNewsStore((s) => s.loginModalMessage);
+  const toast = useNewsStore((s) => s.toast);
 
   const hydrate = useNewsStore((s) => s.hydrate);
   const syncFromServer = useNewsStore((s) => s.syncFromServer);
@@ -58,6 +61,7 @@ export function ZNewsApp({
   const closeLoginModal = useNewsStore((s) => s.closeLoginModal);
   const login = useNewsStore((s) => s.login);
   const logout = useNewsStore((s) => s.logout);
+  const clearToast = useNewsStore((s) => s.clearToast);
   const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
   const enrichVisibleArticles = useNewsStore((s) => s.enrichVisibleArticles);
   const completeOnboarding = useNewsStore((s) => s.completeOnboarding);
@@ -77,6 +81,7 @@ export function ZNewsApp({
   const setSelectedLanguage = useNewsStore((s) => s.setSelectedLanguage);
   const setSelectedSortOrder = useNewsStore((s) => s.setSelectedSortOrder);
   const setActiveKeywordFilter = useNewsStore((s) => s.setActiveKeywordFilter);
+  const setSearchQuery = useNewsStore((s) => s.setSearchQuery);
 
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const lastSyncAtRef = useRef(0);
@@ -114,6 +119,7 @@ export function ZNewsApp({
       selectedLanguage,
       selectedSortOrder,
       activeKeywordFilter,
+      searchQuery,
       bookmarks,
       defaultArticles,
       dynamicArticlesByKey,
@@ -244,11 +250,13 @@ export function ZNewsApp({
             defaultError={defaultError}
             selectedCategory={selectedCategory}
             activeKeywordFilter={activeKeywordFilter}
+            searchQuery={searchQuery}
             isHydrated={isHydrated}
             likedIds={likedIds}
             bookmarkedIds={bookmarkedIds}
             readIds={readIds}
             onClearKeywordFilter={() => setActiveKeywordFilter(null)}
+            onSearchQueryChange={setSearchQuery}
             onRetry={() => void refreshAllFeeds()}
             onReopenOnboarding={reopenOnboarding}
             onArticleClick={(article) => void recordArticleClick(article)}
@@ -287,6 +295,8 @@ export function ZNewsApp({
         onLogin={login}
         onClose={closeLoginModal}
       />
+
+      <ToastBanner toast={toast} onDismiss={clearToast} />
     </div>
   );
 }

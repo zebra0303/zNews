@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Article, DefaultFeedsResponse, SearchFeedsResponse } from '@/domain/types';
+import { AuthRequiredError } from '@/repositories/http-repository';
 import { MemoryRepository } from '@/repositories/memory-repository';
 import { createNewsStore } from './use-news-store';
 
@@ -960,5 +961,19 @@ describe('useNewsStore', () => {
     const updated = store.getState().defaultArticles.find((a) => a.id === 'rss-no-img');
     expect(updated?.imageUrl).toBe('https://cdn.etnews.com/thumb.jpg');
     expect(updated?.summary).toBe('원문에서 보강된 핵심 리드문 요약입니다.');
+  });
+
+  it('recovers cleanly from server 401 AuthRequiredError by opening LoginModal without throwing', async () => {
+    const repo = new MemoryRepository();
+    vi.spyOn(repo, 'saveSettings').mockRejectedValueOnce(new AuthRequiredError());
+    const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(makeDefaultResponse([])));
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    await store.getState().hydrate();
+
+    await expect(store.getState().setColorTheme('ocean')).resolves.toBeUndefined();
+    expect(store.getState().authEnabled).toBe(true);
+    expect(store.getState().isAuthenticated).toBe(false);
+    expect(store.getState().isLoginModalOpen).toBe(true);
   });
 });
