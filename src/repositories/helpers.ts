@@ -1,5 +1,6 @@
 import { normalizeKeyword } from '../domain/keywords/normalizer';
 import { clampHalfLifeDays, clampMaxDynamicKeywords } from '../domain/scoring/time-decay';
+import { isValidColorTheme, isValidThemeMode } from '../domain/theme';
 import type { ExclusionRule, InteractionEvent, KeywordRule, UserSettings } from '../domain/types';
 import { DEFAULT_USER_SETTINGS } from './types';
 
@@ -11,6 +12,8 @@ export function sanitizeSettings(settings?: Partial<UserSettings> | null): UserS
       settings?.maxDynamicKeywords ?? DEFAULT_USER_SETTINGS.maxDynamicKeywords
     ),
     onboardingCompleted: Boolean(settings?.onboardingCompleted),
+    ...(isValidColorTheme(settings?.colorTheme) ? { colorTheme: settings.colorTheme } : {}),
+    ...(isValidThemeMode(settings?.themeMode) ? { themeMode: settings.themeMode } : {}),
   };
 }
 

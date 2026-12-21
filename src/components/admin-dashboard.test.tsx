@@ -226,4 +226,24 @@ describe('AdminDashboard', () => {
     expect(useNewsStore.getState().showOnboardingOverride).toBe(true);
     expect(mockPush).toHaveBeenCalledWith('/');
   });
+
+  it('allows selecting a color theme and appearance mode and applies them to documentElement', async () => {
+    render(<AdminDashboard />);
+
+    const emeraldBtn = screen.getByRole('button', { name: /에메랄드/ });
+    fireEvent.click(emeraldBtn);
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().settings.colorTheme).toBe('emerald');
+      expect(document.documentElement.dataset.colorTheme).toBe('emerald');
+    });
+
+    const darkBtn = screen.getByRole('button', { name: '다크' });
+    fireEvent.click(darkBtn);
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().settings.themeMode).toBe('dark');
+      expect(document.documentElement.dataset.themeMode).toBe('dark');
+    });
+  });
 });

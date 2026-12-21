@@ -1,5 +1,17 @@
 @import 'tailwindcss';
 
+/* Support explicit light/dark override via html[data-theme-mode] while defaulting to OS preference */
+@custom-variant dark {
+  &:where([data-theme-mode='dark'], [data-theme-mode='dark'] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not([data-theme-mode='light'], [data-theme-mode='light'] *)) {
+      @slot;
+    }
+  }
+}
+
 :root {
   color-scheme: light dark;
   --brand-accent-light: #4f46e5;
@@ -8,14 +20,110 @@
   accent-color: var(--accent-color);
 }
 
+html[data-theme-mode='light'] {
+  color-scheme: light;
+  --accent-color: var(--brand-accent-light);
+}
+
+html[data-theme-mode='dark'] {
+  color-scheme: dark;
+  --accent-color: var(--brand-accent-dark);
+}
+
+/* Color Theme Palettes: remap Tailwind indigo/violet accent tokens cleanly across the entire app */
+html[data-color-theme='ocean'] {
+  --brand-accent-light: #0284c7;
+  --brand-accent-dark: #38bdf8;
+  --color-indigo-50: #f0f9ff;
+  --color-indigo-100: #e0f2fe;
+  --color-indigo-200: #bae6fd;
+  --color-indigo-300: #7dd3fc;
+  --color-indigo-400: #38bdf8;
+  --color-indigo-500: #0ea5e9;
+  --color-indigo-600: #0284c7;
+  --color-indigo-700: #0369a1;
+  --color-indigo-800: #075985;
+  --color-indigo-900: #0c4a6e;
+  --color-violet-500: #06b6d4;
+  --color-violet-600: #0891b2;
+}
+
+html[data-color-theme='emerald'] {
+  --brand-accent-light: #059669;
+  --brand-accent-dark: #34d399;
+  --color-indigo-50: #ecfdf5;
+  --color-indigo-100: #d1fae5;
+  --color-indigo-200: #a7f3d0;
+  --color-indigo-300: #6ee7b7;
+  --color-indigo-400: #34d399;
+  --color-indigo-500: #10b981;
+  --color-indigo-600: #059669;
+  --color-indigo-700: #047857;
+  --color-indigo-800: #065f46;
+  --color-indigo-900: #064e3b;
+  --color-violet-500: #14b8a6;
+  --color-violet-600: #0d9488;
+}
+
+html[data-color-theme='amber'] {
+  --brand-accent-light: #d97706;
+  --brand-accent-dark: #fbbf24;
+  --color-indigo-50: #fffbeb;
+  --color-indigo-100: #fef3c7;
+  --color-indigo-200: #fde68a;
+  --color-indigo-300: #fcd34d;
+  --color-indigo-400: #fbbf24;
+  --color-indigo-500: #f59e0b;
+  --color-indigo-600: #d97706;
+  --color-indigo-700: #b45309;
+  --color-indigo-800: #92400e;
+  --color-indigo-900: #78350f;
+  --color-violet-500: #f97316;
+  --color-violet-600: #ea580c;
+}
+
+html[data-color-theme='rose'] {
+  --brand-accent-light: #e11d48;
+  --brand-accent-dark: #fb7185;
+  --color-indigo-50: #fff1f2;
+  --color-indigo-100: #ffe4e6;
+  --color-indigo-200: #fecdd3;
+  --color-indigo-300: #fda4af;
+  --color-indigo-400: #fb7185;
+  --color-indigo-500: #f43f5e;
+  --color-indigo-600: #e11d48;
+  --color-indigo-700: #be123c;
+  --color-indigo-800: #9f1239;
+  --color-indigo-900: #881337;
+  --color-violet-500: #ec4899;
+  --color-violet-600: #db2777;
+}
+
+html[data-color-theme='slate'] {
+  --brand-accent-light: #334155;
+  --brand-accent-dark: #94a3b8;
+  --color-indigo-50: #f8fafc;
+  --color-indigo-100: #f1f5f9;
+  --color-indigo-200: #e2e8f0;
+  --color-indigo-300: #cbd5e1;
+  --color-indigo-400: #94a3b8;
+  --color-indigo-500: #64748b;
+  --color-indigo-600: #334155;
+  --color-indigo-700: #1e293b;
+  --color-indigo-800: #0f172a;
+  --color-indigo-900: #020617;
+  --color-violet-500: #475569;
+  --color-violet-600: #334155;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme-mode='light']) {
     --accent-color: var(--brand-accent-dark);
   }
 }
 
 @supports (color: light-dark(white, black)) {
-  :root {
+  :root:not([data-theme-mode='light']):not([data-theme-mode='dark']) {
     --accent-color: light-dark(var(--brand-accent-light), var(--brand-accent-dark));
   }
 }
@@ -30,9 +138,13 @@
   }
 
   @media (prefers-color-scheme: dark) {
-    input[type='range'] {
+    html:not([data-theme-mode='light']) input[type='range'] {
       background: #52525b;
     }
+  }
+
+  html[data-theme-mode='dark'] input[type='range'] {
+    background: #52525b;
   }
 
   input[type='range']:focus:not(:focus-visible) {
@@ -144,10 +256,15 @@ dialog::backdrop {
   }
 
   @media (prefers-color-scheme: dark) {
-    .responsive-table-wrap tbody tr {
+    html:not([data-theme-mode='light']) .responsive-table-wrap tbody tr {
       border-color: rgb(39 39 42);
       background: rgb(24 24 27 / 0.7);
     }
+  }
+
+  html[data-theme-mode='dark'] .responsive-table-wrap tbody tr {
+    border-color: rgb(39 39 42);
+    background: rgb(24 24 27 / 0.7);
   }
 
   .responsive-table-wrap tbody td {

@@ -6,6 +6,13 @@ import {
   writeLanguageCookie,
   writeSortOrderCookie,
 } from '@/domain/preferences-cookie';
+import {
+  applyThemeToDocument,
+  type ColorThemeId,
+  isValidColorTheme,
+  isValidThemeMode,
+  type ThemeMode,
+} from '@/domain/theme';
 import { rankAndBlendArticles } from '@/domain/scoring/feed-ranker';
 import {
   EVENT_WEIGHTS,
@@ -137,6 +144,8 @@ export interface NewsStoreState {
   muteKeyword: (keyword: string, displayLabel?: string) => Promise<void>;
   unmuteKeyword: (keyword: string) => Promise<void>;
   setHalfLifeDays: (days: number) => Promise<void>;
+  setColorTheme: (colorTheme: ColorThemeId) => Promise<void>;
+  setThemeMode: (themeMode: ThemeMode) => Promise<void>;
   resetHistory: () => Promise<void>;
   addExclusionRule: (input: QuickExclusionInput) => Promise<void>;
   deleteExclusionRule: (id: string) => Promise<void>;
@@ -559,6 +568,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
               const repo = await getRepo();
               const snapshot = await loadSnapshotFromRepo(repo);
               const cookiePrefs = readHeaderPreferencesCookie();
+              applyThemeToDocument(snapshot.settings.colorTheme, snapshot.settings.themeMode);
 
               set((state) => ({
                 isHydrated: true,
@@ -592,6 +602,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
           await enqueueMutation(async () => {
             const repo = await getRepo();
             const snapshot = await loadSnapshotFromRepo(repo);
+            applyThemeToDocument(snapshot.settings.colorTheme, snapshot.settings.themeMode);
             set({
               events: snapshot.events,
               readArticleIds: snapshot.readArticleIds,
@@ -1429,6 +1440,40 @@ export function createNewsStore(deps: StoreDeps = {}) {
         });
 
         await get().syncDynamicFeeds(false);
+      },
+
+      async setColorTheme(colorTheme: ColorThemeId) {
+        if (!isValidColorTheme(colorTheme)) return;
+        if (!requireAuthForMutation('컬러 테마를 변경하려면 로그인이 필요합니다.')) {
+          return;
+        }
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            colorTheme,
+          };
+          await repo.saveSettings(nextSettings);
+          applyThemeToDocument(nextSettings.colorTheme, nextSettings.themeMode);
+          set({ settings: nextSettings });
+        });
+      },
+
+      async setThemeMode(themeMode: ThemeMode) {
+        if (!isValidThemeMode(themeMode)) return;
+        if (!requireAuthForMutation('외관 모드를 변경하려면 로그인이 필요합니다.')) {
+          return;
+        }
+        await enqueueMutation(async () => {
+          const repo = await getRepo();
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            themeMode,
+          };
+          await repo.saveSettings(nextSettings);
+          applyThemeToDocument(nextSettings.colorTheme, nextSettings.themeMode);
+          set({ settings: nextSettings });
+        });
       },
 
       async resetHistory() {

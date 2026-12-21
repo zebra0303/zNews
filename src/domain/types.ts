@@ -1,3 +1,5 @@
+import type { ColorThemeId, ThemeMode } from './theme';
+
 export type ArticleLanguage = 'ko' | 'en';
 
 export type ArticleCategory = 'tech' | 'science' | 'math' | 'general' | 'personalized';
@@ -68,6 +70,8 @@ export interface UserSettings {
   halfLifeDays: number;
   maxDynamicKeywords: number;
   onboardingCompleted: boolean;
+  colorTheme?: ColorThemeId;
+  themeMode?: ThemeMode;
 }
 
 export interface KeywordScore {
