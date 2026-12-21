@@ -1,6 +1,6 @@
 'use client';
 
-import { Loader2, RefreshCw, Settings2, SlidersHorizontal } from 'lucide-react';
+import { Loader2, Lock, LogOut, RefreshCw, Settings2, SlidersHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import type { FeedCategoryFilter, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
 
@@ -17,6 +17,10 @@ export interface HeaderBarProps {
   onSelectSortOrder: (sortOrder: FeedSortOrder) => void;
   onRefresh: () => void;
   onOpenMobileInterests: () => void;
+  authEnabled?: boolean;
+  isAuthenticated?: boolean;
+  onOpenLogin?: () => void;
+  onLogout?: () => void;
 }
 
 const CATEGORY_OPTIONS: Array<{ value: FeedCategoryFilter; label: string }> = [
@@ -58,6 +62,10 @@ export function HeaderBar({
   onSelectSortOrder,
   onRefresh,
   onOpenMobileInterests,
+  authEnabled = false,
+  isAuthenticated = true,
+  onOpenLogin,
+  onLogout,
 }: HeaderBarProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/88 backdrop-blur-xl dark:border-zinc-800/80 dark:bg-[#0b0b0e]/88">
@@ -118,6 +126,29 @@ export function HeaderBar({
               <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>관리자</span>
             </Link>
+
+            {authEnabled &&
+              (!isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  title="관리자 로그인"
+                  className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 sm:px-2.5 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>로그인</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="로그아웃"
+                  className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-zinc-200/90 bg-zinc-50 px-2 text-xs font-semibold text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">로그아웃</span>
+                </button>
+              ))}
 
             <button
               type="button"

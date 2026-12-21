@@ -8,6 +8,7 @@ import type {
   UserSettings,
 } from '@/domain/types';
 import type { NewsStateSnapshot } from '@/repositories/types';
+import { attachSlidingSessionCookieIfNeeded, getAuthStatusFromRequest } from '@/server/auth';
 import { getServerRepository, type SqliteNewsRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
@@ -240,9 +241,10 @@ export async function handleStatePost(
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    return await handleStateGet();
+    const response = await handleStateGet();
+    return attachSlidingSessionCookieIfNeeded(request, response);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to load state.' },
@@ -252,6 +254,14 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = getAuthStatusFromRequest(request);
+  if (auth.authEnabled && !auth.authenticated) {
+    return NextResponse.json(
+      { error: '관리자 로그인이 필요합니다.', code: 'AUTH_REQUIRED' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -260,7 +270,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    return await handleStatePost(body);
+    const response = await handleStatePost(body);
+    return attachSlidingSessionCookieIfNeeded(request, response);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to persist state.' },

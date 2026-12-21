@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { Article, ArticleLanguage, SearchFeedsResponse } from '@/domain/types';
 import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
+import { attachSlidingSessionCookieIfNeeded } from '@/server/auth';
 import { applyCachedMetaToArticles } from '@/server/og-enricher';
 import { fetchGoogleNewsSearch } from '@/server/sources/google-news';
 import { fetchNaverNewsSearch, isNaverNewsConfigured } from '@/server/sources/naver-news';
@@ -54,12 +55,13 @@ export async function GET(
     const repo = getServerRepository();
     const withMeta = applyCachedMetaToArticles(rawArticles, repo);
     const articles = applyCachedKeywordsToArticles(withMeta, repo);
-    return NextResponse.json({
+    const response = NextResponse.json({
       query,
       lang: langParam,
       articles,
       fetchedAt: new Date().toISOString(),
     });
+    return attachSlidingSessionCookieIfNeeded(request, response);
   } catch (error) {
     return NextResponse.json(
       {

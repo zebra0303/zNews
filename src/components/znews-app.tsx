@@ -7,15 +7,23 @@ import { useNewsStore } from '@/store/use-news-store';
 import { FeedList } from './feed-list';
 import { HeaderBar } from './header-bar';
 import { InterestPanel } from './interest-panel';
+import { LoginModal } from './login-modal';
 import { MobileInterestDrawer } from './mobile-interest-drawer';
 import { OnboardingModal } from './onboarding-modal';
 
 export interface ZNewsAppProps {
   initialSortOrder?: FeedSortOrder;
   initialLanguage?: FeedLanguageFilter;
+  initialAuthEnabled?: boolean;
+  initialAuthenticated?: boolean;
 }
 
-export function ZNewsApp({ initialSortOrder, initialLanguage }: ZNewsAppProps = {}) {
+export function ZNewsApp({
+  initialSortOrder,
+  initialLanguage,
+  initialAuthEnabled,
+  initialAuthenticated,
+}: ZNewsAppProps = {}) {
   const isHydrated = useNewsStore((s) => s.isHydrated);
   const events = useNewsStore((s) => s.events);
   const readArticleIds = useNewsStore((s) => s.readArticleIds);
@@ -37,9 +45,19 @@ export function ZNewsApp({ initialSortOrder, initialLanguage }: ZNewsAppProps = 
   const selectedSortOrder = useNewsStore((s) => s.selectedSortOrder);
   const activeKeywordFilter = useNewsStore((s) => s.activeKeywordFilter);
   const showOnboardingOverride = useNewsStore((s) => s.showOnboardingOverride);
+  const authEnabled = useNewsStore((s) => s.authEnabled);
+  const isAuthenticated = useNewsStore((s) => s.isAuthenticated);
+  const authResolved = useNewsStore((s) => s.authResolved);
+  const isLoginModalOpen = useNewsStore((s) => s.isLoginModalOpen);
+  const loginModalMessage = useNewsStore((s) => s.loginModalMessage);
 
   const hydrate = useNewsStore((s) => s.hydrate);
   const syncFromServer = useNewsStore((s) => s.syncFromServer);
+  const setAuthStatus = useNewsStore((s) => s.setAuthStatus);
+  const openLoginModal = useNewsStore((s) => s.openLoginModal);
+  const closeLoginModal = useNewsStore((s) => s.closeLoginModal);
+  const login = useNewsStore((s) => s.login);
+  const logout = useNewsStore((s) => s.logout);
   const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
   const enrichVisibleArticles = useNewsStore((s) => s.enrichVisibleArticles);
   const completeOnboarding = useNewsStore((s) => s.completeOnboarding);
@@ -62,6 +80,15 @@ export function ZNewsApp({ initialSortOrder, initialLanguage }: ZNewsAppProps = 
 
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const lastSyncAtRef = useRef(0);
+
+  useEffect(() => {
+    if (initialAuthEnabled !== undefined) {
+      setAuthStatus({
+        authEnabled: initialAuthEnabled,
+        authenticated: initialAuthenticated ?? !initialAuthEnabled,
+      });
+    }
+  }, [initialAuthEnabled, initialAuthenticated, setAuthStatus]);
 
   useEffect(() => {
     void hydrate();
@@ -121,7 +148,15 @@ export function ZNewsApp({ initialSortOrder, initialLanguage }: ZNewsAppProps = 
 
   const mutedRules = useMemo(() => rules.filter((rule) => rule.status === 'muted'), [rules]);
 
-  const isOnboardingOpen = isHydrated && (!settings.onboardingCompleted || showOnboardingOverride);
+  const effectiveAuthEnabled = authResolved ? authEnabled : (initialAuthEnabled ?? authEnabled);
+  const effectiveAuthenticated = authResolved
+    ? isAuthenticated
+    : (initialAuthenticated ?? isAuthenticated);
+
+  const isOnboardingOpen =
+    isHydrated &&
+    (!effectiveAuthEnabled || effectiveAuthenticated) &&
+    (!settings.onboardingCompleted || showOnboardingOverride);
 
   const handleOnboardingDismiss = useCallback(async () => {
     if (settings.onboardingCompleted) {
@@ -192,6 +227,12 @@ export function ZNewsApp({ initialSortOrder, initialLanguage }: ZNewsAppProps = 
         onSelectSortOrder={setSelectedSortOrder}
         onRefresh={() => void refreshAllFeeds()}
         onOpenMobileInterests={() => setIsMobileDrawerOpen(true)}
+        authEnabled={effectiveAuthEnabled}
+        isAuthenticated={effectiveAuthenticated}
+        onOpenLogin={() =>
+          openLoginModal('설정을 변경하거나 관리자 기능을 사용하려면 로그인하세요.')
+        }
+        onLogout={() => void logout()}
       />
 
       <main className="mx-auto max-w-[1380px] px-2.5 py-3 sm:px-5 sm:py-5 lg:px-6">
@@ -238,6 +279,13 @@ export function ZNewsApp({ initialSortOrder, initialLanguage }: ZNewsAppProps = 
         isOpen={isOnboardingOpen}
         onComplete={(keywords) => completeOnboarding(keywords)}
         onDismiss={handleOnboardingDismiss}
+      />
+
+      <LoginModal
+        isOpen={isLoginModalOpen}
+        message={loginModalMessage}
+        onLogin={login}
+        onClose={closeLoginModal}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { Article, DefaultFeedsResponse, SourceStatus } from '@/domain/types';
 import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
+import { attachSlidingSessionCookieIfNeeded } from '@/server/auth';
 import { applyCachedMetaToArticles } from '@/server/og-enricher';
 import { fetchArxivArticles } from '@/server/sources/arxiv';
 import {
@@ -106,5 +107,6 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
     fetchedAt: new Date().toISOString(),
   };
 
-  return NextResponse.json(body);
+  const response = NextResponse.json(body);
+  return attachSlidingSessionCookieIfNeeded(request, response);
 }

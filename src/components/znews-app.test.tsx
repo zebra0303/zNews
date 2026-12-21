@@ -627,4 +627,76 @@ describe('ZNewsApp', () => {
       expect(dialog).not.toHaveAttribute('open');
     });
   });
+
+  it('opens LoginModal when an unauthenticated user tries to like or change settings, and unlocks on valid login', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(toRequestUrl(input), 'http://localhost');
+      if (url.pathname === '/api/auth/login') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { password?: string };
+        if (body.password === 'secret123') {
+          return jsonResponse({ ok: true, authEnabled: true, authenticated: true });
+        }
+        return jsonResponse({ error: '비밀번호가 올바르지 않습니다.' }, 401);
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const sample = makeArticle({
+      id: 'auth-test-1',
+      title: '인증 테스트 기사',
+      keywords: ['AI'],
+    });
+
+    useNewsStore.setState({
+      isHydrated: true,
+      authEnabled: true,
+      isAuthenticated: false,
+      isLoginModalOpen: false,
+      loginModalMessage: null,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [sample],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([sample]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      showOnboardingOverride: false,
+    });
+
+    render(<ZNewsApp initialAuthEnabled={true} initialAuthenticated={false} />);
+
+    const header = screen.getByRole('banner');
+    expect(within(header).getByRole('button', { name: '로그인' })).toBeInTheDocument();
+
+    const card = screen.getByText('인증 테스트 기사').closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: /좋아요/ }));
+
+    const modalHeading = await screen.findByText('관리자 로그인');
+    const dialog = modalHeading.closest('dialog')!;
+    expect(dialog).toHaveAttribute('open');
+    expect(useNewsStore.getState().events).toHaveLength(0);
+
+    fireEvent.change(within(dialog).getByLabelText('비밀번호'), {
+      target: { value: 'secret123' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '로그인' }));
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().isAuthenticated).toBe(true);
+      expect(dialog).not.toHaveAttribute('open');
+    });
+    expect(within(header).getByRole('button', { name: '로그아웃' })).toBeInTheDocument();
+  });
 });

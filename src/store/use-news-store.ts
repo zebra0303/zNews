@@ -104,9 +104,20 @@ export interface NewsStoreState {
   selectedSortOrder: FeedSortOrder;
   activeKeywordFilter: string | null;
   showOnboardingOverride: boolean;
+  authEnabled: boolean;
+  isAuthenticated: boolean;
+  authResolved: boolean;
+  isLoginModalOpen: boolean;
+  loginModalMessage: string | null;
 
   hydrate: () => Promise<void>;
   syncFromServer: () => Promise<void>;
+  setAuthStatus: (status: { authEnabled: boolean; authenticated: boolean }) => void;
+  checkAuthSession: () => Promise<void>;
+  openLoginModal: (message?: string) => void;
+  closeLoginModal: () => void;
+  login: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
   loadDefaultFeeds: (bypassCache?: boolean) => Promise<void>;
   refreshAllFeeds: () => Promise<void>;
   syncDynamicFeeds: (bypassCache?: boolean) => Promise<void>;
@@ -343,6 +354,18 @@ export function createNewsStore(deps: StoreDeps = {}) {
   };
 
   return create<NewsStoreState>((set, get) => {
+    const requireAuthForMutation = (message?: string): boolean => {
+      const state = get();
+      if (state.authEnabled && !state.isAuthenticated) {
+        set({
+          isLoginModalOpen: true,
+          loginModalMessage: message ?? '설정을 변경하려면 관리자 로그인이 필요합니다.',
+        });
+        return false;
+      }
+      return true;
+    };
+
     const refineEventKeywordsInBackground = (article: Article, recordedEvent: InteractionEvent) => {
       void (async () => {
         try {
@@ -438,6 +461,89 @@ export function createNewsStore(deps: StoreDeps = {}) {
       selectedSortOrder: 'recommended',
       activeKeywordFilter: null,
       showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: false,
+      isLoginModalOpen: false,
+      loginModalMessage: null,
+
+      setAuthStatus(status: { authEnabled: boolean; authenticated: boolean }) {
+        set({
+          authEnabled: status.authEnabled,
+          isAuthenticated: status.authEnabled ? status.authenticated : true,
+          authResolved: true,
+        });
+      },
+
+      async checkAuthSession() {
+        try {
+          const res = await fetcher('/api/auth/session', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = (await res.json()) as { authEnabled?: boolean; authenticated?: boolean };
+          if (typeof data.authEnabled === 'boolean' && typeof data.authenticated === 'boolean') {
+            set({
+              authEnabled: data.authEnabled,
+              isAuthenticated: data.authEnabled ? data.authenticated : true,
+              authResolved: true,
+            });
+          }
+        } catch {
+          // Ignore transient network errors when checking session.
+        }
+      },
+
+      openLoginModal(message?: string) {
+        set({
+          isLoginModalOpen: true,
+          loginModalMessage: message ?? '설정을 변경하려면 관리자 로그인이 필요합니다.',
+        });
+      },
+
+      closeLoginModal() {
+        set({ isLoginModalOpen: false, loginModalMessage: null });
+      },
+
+      async login(password: string) {
+        try {
+          const res = await fetcher('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password }),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            authenticated?: boolean;
+            authEnabled?: boolean;
+            error?: string;
+          };
+          if (!res.ok || !data.authenticated) {
+            return { ok: false, error: data.error ?? '비밀번호가 올바르지 않습니다.' };
+          }
+          set({
+            authEnabled: data.authEnabled ?? get().authEnabled,
+            isAuthenticated: true,
+            authResolved: true,
+            isLoginModalOpen: false,
+            loginModalMessage: null,
+          });
+          return { ok: true };
+        } catch {
+          return { ok: false, error: '로그인 요청 중 오류가 발생했습니다.' };
+        }
+      },
+
+      async logout() {
+        try {
+          await fetcher('/api/auth/logout', { method: 'POST' });
+        } catch {
+          // Proceed with local sign-out state even if network request fails.
+        }
+        set((state) => ({
+          isAuthenticated: state.authEnabled ? false : true,
+          authResolved: true,
+          showOnboardingOverride: false,
+        }));
+      },
 
       hydrate() {
         if (get().isHydrated) {
@@ -713,6 +819,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async completeOnboarding(rawKeywords: string[]) {
+        if (!requireAuthForMutation('관심 키워드를 저장하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const validKeywords: Array<{ normalized: string; displayLabel: string }> = [];
         const seen = new Set<string>();
 
@@ -784,6 +893,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       reopenOnboarding() {
+        if (!requireAuthForMutation('초기 키워드 설정을 열려면 로그인이 필요합니다.')) {
+          return;
+        }
         set({ showOnboardingOverride: true });
       },
 
@@ -792,6 +904,10 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async recordArticleClick(article: Article) {
+        // Keep article reading frictionless for guests; only persist clicks when authenticated.
+        if (get().authEnabled && !get().isAuthenticated) {
+          return;
+        }
         const recordedEvent = await enqueueMutation(async () => {
           const timestamp = now();
           const hasRecentClick = get().events.some(
@@ -838,6 +954,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async toggleLike(article: Article) {
+        if (!requireAuthForMutation('좋아요를 저장하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const recordedEvent = await enqueueMutation(async () => {
           const currentlyLiked = get().events.some(
             (event) => event.articleId === article.id && event.type === 'like'
@@ -886,6 +1005,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async toggleBookmark(article: Article) {
+        if (!requireAuthForMutation('북마크를 저장하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const recordedEvent = await enqueueMutation(async () => {
           const currentlyBookmarked = get().bookmarks.some(
             (bookmark) => bookmark.articleId === article.id
@@ -953,6 +1075,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async dismissArticle(article: Article, quickExclusion?: QuickExclusionInput) {
+        if (!requireAuthForMutation('기사 숨김 및 제외 규칙을 적용하려면 로그인이 필요합니다.')) {
+          return;
+        }
         await enqueueMutation(async () => {
           const timestamp = now();
           const repo = await getRepo();
@@ -996,6 +1121,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async addManualKeyword(rawKeyword: string) {
+        if (!requireAuthForMutation('관심 키워드를 추가하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const displayLabel = rawKeyword.trim();
         const normalized = normalizeKeyword(displayLabel);
         if (normalized.length < 2) {
@@ -1040,6 +1168,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async renameKeyword(oldKeyword: string, newDisplayLabel: string) {
+        if (!requireAuthForMutation('키워드를 수정하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const oldNorm = normalizeKeyword(oldKeyword);
         const newTrimmed = newDisplayLabel.trim();
         const newNorm = normalizeKeyword(newTrimmed);
@@ -1085,6 +1216,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async deleteKeyword(keyword: string) {
+        if (!requireAuthForMutation('키워드를 삭제하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
@@ -1121,6 +1255,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async adjustKeywordBoost(keyword: string, displayLabel: string, weightDelta: number) {
+        if (!requireAuthForMutation('키워드 점수를 조정하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const norm = normalizeKeyword(keyword);
         if (!norm || !Number.isFinite(weightDelta) || weightDelta === 0) {
           return;
@@ -1154,6 +1291,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async togglePinKeyword(keyword: string, displayLabel: string) {
+        if (!requireAuthForMutation('키워드 고정 설정을 변경하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
@@ -1200,6 +1340,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async muteKeyword(keyword: string, displayLabel?: string) {
+        if (!requireAuthForMutation('키워드를 숨기려면 로그인이 필요합니다.')) {
+          return;
+        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
@@ -1234,6 +1377,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async unmuteKeyword(keyword: string) {
+        if (!requireAuthForMutation('숨긴 키워드를 복원하려면 로그인이 필요합니다.')) {
+          return;
+        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
@@ -1264,6 +1410,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async setHalfLifeDays(days: number) {
+        if (!requireAuthForMutation('반감기 설정을 변경하려면 로그인이 필요합니다.')) {
+          return;
+        }
         await enqueueMutation(async () => {
           const halfLifeDays = clampHalfLifeDays(days);
           const repo = await getRepo();
@@ -1283,6 +1432,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async resetHistory() {
+        if (!requireAuthForMutation('관심 기록을 초기화하려면 로그인이 필요합니다.')) {
+          return;
+        }
         await enqueueMutation(async () => {
           const repo = await getRepo();
           await repo.clearEvents();
@@ -1300,6 +1452,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async addExclusionRule(input: QuickExclusionInput) {
+        if (!requireAuthForMutation('제외 규칙을 추가하려면 로그인이 필요합니다.')) {
+          return;
+        }
         await enqueueMutation(async () => {
           const rule = buildExclusionRule(input, now());
           if (!rule) {
@@ -1316,6 +1471,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async deleteExclusionRule(id: string) {
+        if (!requireAuthForMutation('제외 규칙을 삭제하려면 로그인이 필요합니다.')) {
+          return;
+        }
         await enqueueMutation(async () => {
           const repo = await getRepo();
           await repo.deleteExclusionRule(id);
@@ -1327,6 +1485,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async clearDismissedArticles() {
+        if (!requireAuthForMutation('숨긴 기사를 초기화하려면 로그인이 필요합니다.')) {
+          return;
+        }
         await enqueueMutation(async () => {
           const repo = await getRepo();
           await repo.clearDismissedArticleIds();
