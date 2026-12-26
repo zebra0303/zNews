@@ -3,7 +3,9 @@
 import { Plus, Sparkles, X } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useId, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import { parseKeywordExpression } from '@/domain/keywords/query-expression';
 import { useNativeDialog } from '@/hooks/use-native-dialog';
+import { KeywordExpressionPreview, KeywordSyntaxHelp } from './keyword-expression-preview';
 
 const MAX_KEYWORDS = 10;
 
@@ -36,17 +38,20 @@ function splitKeywordInput(raw: string): string[] {
 function appendUniqueKeywords(
   current: string[],
   candidates: string[]
-): { next: string[]; hitLimit: boolean; skippedShort: boolean } {
+): { next: string[]; hitLimit: boolean; invalidError: string | null } {
   const seen = new Set(current.map((item) => normalizeKeyword(item)));
   const next = [...current];
   let hitLimit = false;
-  let skippedShort = false;
+  let invalidError: string | null = null;
 
   for (const candidate of candidates) {
     const trimmed = candidate.trim();
+    const parsed = parseKeywordExpression(trimmed);
     const norm = normalizeKeyword(trimmed);
-    if (norm.length < 2) {
-      skippedShort = true;
+    if (!parsed.valid || !norm) {
+      if (!invalidError) {
+        invalidError = parsed.error ?? '2글자 이상의 키워드를 입력해 주세요.';
+      }
       continue;
     }
     if (seen.has(norm)) {
@@ -60,7 +65,7 @@ function appendUniqueKeywords(
     next.push(trimmed);
   }
 
-  return { next, hitLimit, skippedShort };
+  return { next, hitLimit, invalidError };
 }
 
 export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingModalProps) {
@@ -94,14 +99,16 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
     const candidates = splitKeywordInput(draft);
     if (candidates.length === 0) return;
 
-    const { next, hitLimit, skippedShort } = appendUniqueKeywords(selectedKeywords, candidates);
+    const { next, hitLimit, invalidError } = appendUniqueKeywords(selectedKeywords, candidates);
     setSelectedKeywords(next);
-    setDraft('');
+    if (!invalidError || next.length > selectedKeywords.length) {
+      setDraft('');
+    }
 
     if (hitLimit) {
       setNotice(`최대 ${MAX_KEYWORDS}개까지만 선택할 수 있습니다.`);
-    } else if (skippedShort) {
-      setNotice('2글자 이상의 키워드를 입력해 주세요.');
+    } else if (invalidError) {
+      setNotice(invalidError);
     } else {
       setNotice(null);
     }
@@ -224,7 +231,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={handleDraftKeyDown}
-                placeholder="예: 아이폰18, GPT-5, 양자컴퓨터"
+                placeholder="예: 아이폰18, GPT-5, (시안|서안)&중국 -채서안"
                 className="min-w-0 flex-1 rounded-xl border border-stone-300 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
               />
               <button
@@ -237,6 +244,9 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
                 추가
               </button>
             </div>
+
+            <KeywordExpressionPreview value={draft} allowCommaList />
+            <KeywordSyntaxHelp onInsertExample={(example) => setDraft(example)} />
 
             {notice && (
               <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-300">

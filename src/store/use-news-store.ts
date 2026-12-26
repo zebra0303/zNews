@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import { isKeywordExpression, parseKeywordExpression } from '@/domain/keywords/query-expression';
 import {
   readHeaderPreferencesCookie,
   writeLanguageCookie,
@@ -30,12 +31,14 @@ import type {
   InteractionEvent,
   KeywordRule,
   KeywordScore,
+  OfflineArticleRecord,
   RankedArticle,
   SearchFeedsResponse,
   UserSettings,
 } from '@/domain/types';
 import { AuthRequiredError } from '@/repositories/http-repository';
 import { createDefaultRepository } from '@/repositories/index';
+import { createDefaultOfflineCache, type OfflineCacheStore } from '@/repositories/offline-cache';
 import { DEFAULT_USER_SETTINGS, type NewsRepository } from '@/repositories/types';
 import {
   applyArticleEnrichPatch,
@@ -61,6 +64,8 @@ const DYNAMIC_CLIENT_TTL_MS = 5 * 60 * 1000;
 const MAX_DYNAMIC_CONCURRENCY = 4;
 const MAX_ONBOARDING_KEYWORDS = 10;
 const MAX_CLIENT_ENRICH_BATCH = 12;
+const MAX_ATTEMPTED_ENRICH_IDS = 500;
+const MAX_CACHED_DYNAMIC_KEYS = 20;
 
 export type ToastTone = 'info' | 'success' | 'warning';
 
@@ -72,6 +77,7 @@ export interface ToastNotice {
 
 export interface StoreDeps {
   repository?: NewsRepository;
+  offlineCache?: OfflineCacheStore;
   fetcher?: typeof fetch;
   now?: () => number;
 }
@@ -105,6 +111,9 @@ export interface NewsStoreState {
   isLoginModalOpen: boolean;
   loginModalMessage: string | null;
   toast: ToastNotice | null;
+  offlineArticlesById: Record<string, OfflineArticleRecord>;
+  savingOfflineIds: string[];
+  isBatchSavingOffline: boolean;
 
   hydrate: () => Promise<void>;
   syncFromServer: () => Promise<void>;
@@ -120,6 +129,16 @@ export interface NewsStoreState {
   refreshAllFeeds: () => Promise<void>;
   syncDynamicFeeds: (bypassCache?: boolean) => Promise<void>;
   enrichVisibleArticles: (articles: Article[]) => Promise<void>;
+  saveArticleOffline: (
+    article: Article,
+    options?: { silent?: boolean }
+  ) => Promise<OfflineArticleRecord | null>;
+  saveArticlesOfflineBatch: (
+    articles: Article[],
+    options?: { silent?: boolean; maxCount?: number }
+  ) => Promise<number>;
+  removeOfflineArticle: (articleId: string) => Promise<void>;
+  clearOfflineArticles: () => Promise<void>;
   completeOnboarding: (rawKeywords: string[]) => Promise<void>;
   reopenOnboarding: () => void;
   closeOnboarding: () => void;
@@ -174,6 +193,8 @@ export function createNewsStore(deps: StoreDeps = {}) {
     deps.fetcher ??
     ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
   const now = deps.now ?? (() => Date.now());
+  const offlineCache: OfflineCacheStore = deps.offlineCache ?? createDefaultOfflineCache();
+  const hasRealOfflineStorage = deps.offlineCache !== undefined || typeof indexedDB !== 'undefined';
 
   interface InFlightDynamicEntry {
     token: symbol;
@@ -234,6 +255,32 @@ export function createNewsStore(deps: StoreDeps = {}) {
     const notify = (message: string, tone: ToastTone = 'info') => {
       toastSeq += 1;
       set({ toast: { id: toastSeq, message, tone } });
+    };
+
+    const persistOfflineStateSnapshot = () => {
+      const state = get();
+      void offlineCache.saveStateSnapshot({
+        events: state.events,
+        readArticleIds: state.readArticleIds,
+        bookmarks: state.bookmarks,
+        rules: state.rules,
+        exclusionRules: state.exclusionRules,
+        dismissedArticleIds: state.dismissedArticleIds,
+        settings: state.settings,
+      });
+    };
+
+    const trackAttemptedEnrichId = (articleId: string) => {
+      attemptedEnrichIds.add(articleId);
+      if (attemptedEnrichIds.size > MAX_ATTEMPTED_ENRICH_IDS) {
+        const excess = attemptedEnrichIds.size - MAX_ATTEMPTED_ENRICH_IDS;
+        let removed = 0;
+        for (const oldId of attemptedEnrichIds) {
+          attemptedEnrichIds.delete(oldId);
+          removed += 1;
+          if (removed >= excess) break;
+        }
+      }
     };
 
     const requireAuthForMutation = (
@@ -297,11 +344,22 @@ export function createNewsStore(deps: StoreDeps = {}) {
             .filter((k) => k.length > 0);
           if (refined.length === 0) return;
 
+          // Preserve any matched boolean expression rules on this interaction event
+          const preservedExpressions = recordedEvent.keywords.filter((k) => isKeywordExpression(k));
+          const mergedEventKeywords = [...refined];
+          const mergedNorm = new Set(mergedEventKeywords.map(normalizeKeyword));
+          for (const expr of preservedExpressions) {
+            const norm = normalizeKeyword(expr);
+            if (norm && !mergedNorm.has(norm)) {
+              mergedNorm.add(norm);
+              mergedEventKeywords.push(expr);
+            }
+          }
+
           const initialNorm = new Set(recordedEvent.keywords.map(normalizeKeyword));
-          const refinedNorm = new Set(refined.map(normalizeKeyword));
           const isSame =
-            initialNorm.size === refinedNorm.size &&
-            Array.from(refinedNorm).every((k) => initialNorm.has(k));
+            initialNorm.size === mergedNorm.size &&
+            Array.from(mergedNorm).every((k) => initialNorm.has(k));
           if (isSame) return;
 
           const updated = await enqueueMutation(async () => {
@@ -309,12 +367,12 @@ export function createNewsStore(deps: StoreDeps = {}) {
             if (!targetExists) return false;
 
             const repo = await getRepo();
-            await repo.updateEventKeywords?.(recordedEvent.id, refined);
+            await repo.updateEventKeywords?.(recordedEvent.id, mergedEventKeywords);
 
             const updateTime = now();
             set((state) => {
               const events = state.events.map((ev) =>
-                ev.id === recordedEvent.id ? { ...ev, keywords: refined } : ev
+                ev.id === recordedEvent.id ? { ...ev, keywords: mergedEventKeywords } : ev
               );
               const defaultArticles = state.defaultArticles.map((item) =>
                 item.id === article.id ? { ...item, keywords: refined } : item
@@ -376,6 +434,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
       isLoginModalOpen: false,
       loginModalMessage: null,
       toast: null,
+      offlineArticlesById: {},
+      savingOfflineIds: [],
+      isBatchSavingOffline: false,
 
       setAuthStatus(status: { authEnabled: boolean; authenticated: boolean }) {
         set({
@@ -486,7 +547,28 @@ export function createNewsStore(deps: StoreDeps = {}) {
           try {
             await enqueueMutation(async () => {
               const repo = await getRepo();
-              const snapshot = await loadSnapshotFromRepo(repo);
+              let snapshot = await loadSnapshotFromRepo(repo);
+              const cachedOfflineArticles = await offlineCache.getAllOfflineArticles();
+              const offlineArticlesById: Record<string, OfflineArticleRecord> = {};
+              for (const record of cachedOfflineArticles) {
+                offlineArticlesById[record.articleId] = record;
+              }
+
+              const isEmptySnapshot =
+                snapshot.events.length === 0 &&
+                snapshot.bookmarks.length === 0 &&
+                snapshot.rules.length === 0 &&
+                !snapshot.settings.onboardingCompleted;
+
+              if (isEmptySnapshot) {
+                const cachedState = await offlineCache.getStateSnapshot();
+                if (cachedState) {
+                  snapshot = cachedState;
+                }
+              } else {
+                void offlineCache.saveStateSnapshot(snapshot);
+              }
+
               const cookiePrefs = readHeaderPreferencesCookie();
               applyThemeToDocument(snapshot.settings.colorTheme, snapshot.settings.themeMode);
 
@@ -499,6 +581,10 @@ export function createNewsStore(deps: StoreDeps = {}) {
                 exclusionRules: snapshot.exclusionRules,
                 dismissedArticleIds: snapshot.dismissedArticleIds,
                 settings: snapshot.settings,
+                offlineArticlesById:
+                  Object.keys(offlineArticlesById).length > 0
+                    ? offlineArticlesById
+                    : state.offlineArticlesById,
                 selectedLanguage: cookiePrefs.language ?? state.selectedLanguage,
                 selectedSortOrder: cookiePrefs.sortOrder ?? state.selectedSortOrder,
                 ...computeAffinityState(snapshot.events, snapshot.rules, snapshot.settings, now()),
@@ -523,6 +609,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
             const repo = await getRepo();
             const snapshot = await loadSnapshotFromRepo(repo);
             applyThemeToDocument(snapshot.settings.colorTheme, snapshot.settings.themeMode);
+            void offlineCache.saveStateSnapshot(snapshot);
             set({
               events: snapshot.events,
               readArticleIds: snapshot.readArticleIds,
@@ -565,8 +652,32 @@ export function createNewsStore(deps: StoreDeps = {}) {
             isLoadingDefault: false,
             defaultError: null,
           });
+          void offlineCache.saveFeedSnapshot({
+            defaultArticles: data.articles,
+            dynamicArticlesByKey: get().dynamicArticlesByKey,
+            sourceStatuses: data.sourceStatuses,
+            savedAt: now(),
+          });
         } catch (error) {
           if (requestId !== latestDefaultRequestId) {
+            return;
+          }
+          const cachedFeed = await offlineCache.getFeedSnapshot();
+          if (cachedFeed && cachedFeed.defaultArticles.length > 0) {
+            set((state) => ({
+              defaultArticles:
+                state.defaultArticles.length > 0
+                  ? state.defaultArticles
+                  : cachedFeed.defaultArticles,
+              dynamicArticlesByKey:
+                Object.keys(state.dynamicArticlesByKey).length > 0
+                  ? state.dynamicArticlesByKey
+                  : cachedFeed.dynamicArticlesByKey,
+              sourceStatuses: state.sourceStatuses ?? cachedFeed.sourceStatuses,
+              isLoadingDefault: false,
+              defaultError: null,
+            }));
+            notify('오프라인 캐시에서 마지막으로 저장된 피드를 불러왔습니다.', 'info');
             return;
           }
           set({
@@ -587,7 +698,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
           if (allPending.length >= MAX_CLIENT_ENRICH_BATCH * 2) break;
           if (attemptedEnrichIds.has(article.id)) continue;
           if (!isClientEnrichableArticle(article)) continue;
-          attemptedEnrichIds.add(article.id);
+          trackAttemptedEnrichId(article.id);
           allPending.push(article);
         }
         if (allPending.length === 0) return;
@@ -640,6 +751,235 @@ export function createNewsStore(deps: StoreDeps = {}) {
         }
       },
 
+      async saveArticleOffline(article: Article, options?: { silent?: boolean }) {
+        const existing = get().offlineArticlesById[article.id];
+        if (existing && !existing.fallbackOnly) {
+          return existing;
+        }
+        if (get().savingOfflineIds.includes(article.id)) {
+          return existing ?? null;
+        }
+
+        set((state) => ({
+          savingOfflineIds: state.savingOfflineIds.includes(article.id)
+            ? state.savingOfflineIds
+            : [...state.savingOfflineIds, article.id],
+        }));
+
+        try {
+          let paragraphs: string[] = article.summary.trim() ? [article.summary.trim()] : [];
+          let byline: string | undefined;
+          let imageUrl: string | undefined = article.imageUrl;
+          let fallbackOnly = true;
+
+          const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+          if (isOnline) {
+            try {
+              const res = await fetcher('/api/articles/reader', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  articles: [
+                    {
+                      id: article.id,
+                      url: article.url,
+                      title: article.title,
+                      summary: article.summary,
+                      imageUrl: article.imageUrl,
+                    },
+                  ],
+                }),
+              });
+              if (res.ok) {
+                const payload = (await res.json()) as {
+                  contents?: Record<
+                    string,
+                    {
+                      paragraphs?: string[];
+                      byline?: string;
+                      imageUrl?: string;
+                      fallbackOnly?: boolean;
+                    }
+                  >;
+                };
+                const extracted = payload.contents?.[article.id];
+                if (extracted && Array.isArray(extracted.paragraphs)) {
+                  if (extracted.paragraphs.length > 0) {
+                    paragraphs = extracted.paragraphs;
+                  }
+                  byline = extracted.byline;
+                  imageUrl = extracted.imageUrl ?? imageUrl;
+                  fallbackOnly = Boolean(extracted.fallbackOnly);
+                }
+              }
+            } catch {
+              // Fall back to saving summary snapshot locally.
+            }
+          }
+
+          const record: OfflineArticleRecord = {
+            articleId: article.id,
+            article: {
+              ...article,
+              keywords: [...article.keywords],
+              ...(imageUrl ? { imageUrl } : {}),
+            },
+            paragraphs,
+            ...(byline ? { byline } : {}),
+            ...(imageUrl ? { imageUrl } : {}),
+            fallbackOnly,
+            savedAt: now(),
+          };
+
+          await offlineCache.saveOfflineArticles([record]);
+          set((state) => ({
+            offlineArticlesById: {
+              ...state.offlineArticlesById,
+              [record.articleId]: record,
+            },
+          }));
+          if (!options?.silent) {
+            notify(
+              fallbackOnly
+                ? '기사 요약을 오프라인 저장함에 보관했습니다.'
+                : '기사 본문을 오프라인 저장함에 보관했습니다.',
+              'success'
+            );
+          }
+          return record;
+        } finally {
+          set((state) => ({
+            savingOfflineIds: state.savingOfflineIds.filter((id) => id !== article.id),
+          }));
+        }
+      },
+
+      async saveArticlesOfflineBatch(
+        articles: Article[],
+        options?: { silent?: boolean; maxCount?: number }
+      ) {
+        if (get().isBatchSavingOffline) return 0;
+        const maxCount = Math.min(10, Math.max(1, options?.maxCount ?? 10));
+        const existingMap = get().offlineArticlesById;
+        const targets = articles
+          .filter((a) => !existingMap[a.id] || existingMap[a.id].fallbackOnly)
+          .slice(0, maxCount);
+
+        if (targets.length === 0) {
+          if (!options?.silent) {
+            notify('표시된 기사가 이미 오프라인에 저장되어 있습니다.', 'info');
+          }
+          return 0;
+        }
+
+        const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+        if (!isOnline) {
+          if (!options?.silent) {
+            notify('오프라인 상태에서는 새 기사를 저장할 수 없습니다.', 'warning');
+          }
+          return 0;
+        }
+
+        set({ isBatchSavingOffline: true });
+        try {
+          const res = await fetcher('/api/articles/reader', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              articles: targets.map((a) => ({
+                id: a.id,
+                url: a.url,
+                title: a.title,
+                summary: a.summary,
+                imageUrl: a.imageUrl,
+              })),
+            }),
+          });
+          if (!res.ok) {
+            if (!options?.silent) {
+              notify('오프라인 저장 요청에 실패했습니다.', 'warning');
+            }
+            return 0;
+          }
+
+          const payload = (await res.json()) as {
+            contents?: Record<
+              string,
+              {
+                paragraphs?: string[];
+                byline?: string;
+                imageUrl?: string;
+                fallbackOnly?: boolean;
+              }
+            >;
+          };
+          const contents = payload.contents ?? {};
+          const savedAt = now();
+          const records: OfflineArticleRecord[] = [];
+
+          for (const article of targets) {
+            const extracted = contents[article.id];
+            const fallbackSummary = article.summary.trim() ? [article.summary.trim()] : [];
+            const paragraphs =
+              extracted && Array.isArray(extracted.paragraphs) && extracted.paragraphs.length > 0
+                ? extracted.paragraphs
+                : fallbackSummary;
+            const imageUrl = extracted?.imageUrl ?? article.imageUrl;
+            records.push({
+              articleId: article.id,
+              article: {
+                ...article,
+                keywords: [...article.keywords],
+                ...(imageUrl ? { imageUrl } : {}),
+              },
+              paragraphs,
+              ...(extracted?.byline ? { byline: extracted.byline } : {}),
+              ...(imageUrl ? { imageUrl } : {}),
+              fallbackOnly: extracted ? Boolean(extracted.fallbackOnly) : true,
+              savedAt,
+            });
+          }
+
+          await offlineCache.saveOfflineArticles(records);
+          set((state) => {
+            const nextMap = { ...state.offlineArticlesById };
+            for (const rec of records) {
+              nextMap[rec.articleId] = rec;
+            }
+            return { offlineArticlesById: nextMap };
+          });
+
+          if (!options?.silent) {
+            notify(`기사 ${records.length}건을 오프라인 저장함에 보관했습니다.`, 'success');
+          }
+          return records.length;
+        } catch {
+          if (!options?.silent) {
+            notify('오프라인 저장 중 네트워크 오류가 발생했습니다.', 'warning');
+          }
+          return 0;
+        } finally {
+          set({ isBatchSavingOffline: false });
+        }
+      },
+
+      async removeOfflineArticle(articleId: string) {
+        await offlineCache.removeOfflineArticle(articleId);
+        set((state) => {
+          if (!state.offlineArticlesById[articleId]) return state;
+          const next = { ...state.offlineArticlesById };
+          delete next[articleId];
+          return { offlineArticlesById: next };
+        });
+        notify('오프라인 저장함에서 삭제했습니다.', 'info');
+      },
+
+      async clearOfflineArticles() {
+        await offlineCache.clearOfflineArticles();
+        set({ offlineArticlesById: {} });
+        notify('오프라인 저장함을 비웠습니다.', 'info');
+      },
+
       async syncDynamicFeeds(bypassCache = false) {
         const { keywordScores, settings, selectedLanguage, dynamicArticlesByKey } = get();
         const specs = selectDynamicQuerySpecs(
@@ -685,6 +1025,8 @@ export function createNewsStore(deps: StoreDeps = {}) {
         let nextIndex = 0;
         const workerCount = Math.min(MAX_DYNAMIC_CONCURRENCY, queue.length);
 
+        let fetchedAny = false;
+
         const runWorker = async () => {
           while (nextIndex < queue.length) {
             const { spec, entry } = queue[nextIndex];
@@ -715,6 +1057,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
                 originKeyword: article.originKeyword ?? spec.displayLabel,
               }));
               const fetchedAt = now();
+              fetchedAny = true;
 
               set((state) => ({
                 dynamicArticlesByKey: {
@@ -732,6 +1075,31 @@ export function createNewsStore(deps: StoreDeps = {}) {
         };
 
         await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+        // Prune stale dynamic search buckets so long-running sessions & IndexedDB snapshots stay bounded.
+        const activeKeySet = new Set(specs.map((s) => s.queryKey));
+        const currentDynamic = get().dynamicArticlesByKey;
+        const dynamicEntries = Object.entries(currentDynamic);
+        if (dynamicEntries.length > MAX_CACHED_DYNAMIC_KEYS) {
+          const keptEntries = dynamicEntries
+            .sort(([kA, vA], [kB, vB]) => {
+              const activeDiff = Number(activeKeySet.has(kB)) - Number(activeKeySet.has(kA));
+              if (activeDiff !== 0) return activeDiff;
+              return vB.fetchedAt - vA.fetchedAt;
+            })
+            .slice(0, MAX_CACHED_DYNAMIC_KEYS);
+          set({ dynamicArticlesByKey: Object.fromEntries(keptEntries) });
+        }
+
+        if (fetchedAny) {
+          const latest = get();
+          void offlineCache.saveFeedSnapshot({
+            defaultArticles: latest.defaultArticles,
+            dynamicArticlesByKey: latest.dynamicArticlesByKey,
+            sourceStatuses: latest.sourceStatuses,
+            savedAt: now(),
+          });
+        }
       },
 
       async completeOnboarding(rawKeywords: string[]) {
@@ -747,8 +1115,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
         for (const raw of rawKeywords) {
           const displayLabel = raw.trim();
+          const parsed = parseKeywordExpression(displayLabel);
           const normalized = normalizeKeyword(displayLabel);
-          if (normalized.length < 2 || seen.has(normalized)) {
+          if (!parsed.valid || !normalized || seen.has(normalized)) {
             continue;
           }
           seen.add(normalized);
@@ -854,7 +1223,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
           const event: InteractionEvent = {
             id: createId('ev', timestamp),
             articleId: article.id,
-            keywords: resolveArticleKeywords(article),
+            keywords: resolveArticleKeywords(article, get().keywordScores),
             weight: EVENT_WEIGHTS.click,
             type: 'click',
             timestamp,
@@ -925,7 +1294,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
             const event: InteractionEvent = {
               id: createId('ev', timestamp),
               articleId: article.id,
-              keywords: resolveArticleKeywords(article),
+              keywords: resolveArticleKeywords(article, get().keywordScores),
               weight: EVENT_WEIGHTS.like,
               type: 'like',
               timestamp,
@@ -947,6 +1316,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
         if (result) {
           refineEventKeywordsInBackground(article, result);
+          if (hasRealOfflineStorage) {
+            void get().saveArticleOffline(article, { silent: true });
+          }
           await get().syncDynamicFeeds(false);
         }
       },
@@ -998,7 +1370,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
             const event: InteractionEvent = {
               id: createId('ev', timestamp),
               articleId: article.id,
-              keywords: resolveArticleKeywords(article),
+              keywords: resolveArticleKeywords(article, get().keywordScores),
               weight: EVENT_WEIGHTS.bookmark,
               type: 'bookmark',
               timestamp,
@@ -1019,6 +1391,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
               };
             });
             notify('북마크에 저장했습니다.', 'success');
+            persistOfflineStateSnapshot();
             return event;
           },
           () => get().toggleBookmark(article)
@@ -1026,6 +1399,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
         if (result) {
           refineEventKeywordsInBackground(article, result);
+          if (hasRealOfflineStorage) {
+            void get().saveArticleOffline(article, { silent: true });
+          }
           await get().syncDynamicFeeds(false);
         }
       },
@@ -1098,8 +1474,12 @@ export function createNewsStore(deps: StoreDeps = {}) {
           return;
         }
         const displayLabel = rawKeyword.trim();
+        const parsed = parseKeywordExpression(displayLabel);
         const normalized = normalizeKeyword(displayLabel);
-        if (normalized.length < 2) {
+        if (!parsed.valid || !normalized) {
+          if (parsed.isExpression && parsed.error) {
+            notify(parsed.error, 'warning');
+          }
           return;
         }
 
@@ -1137,6 +1517,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
               };
             });
             notify(`"${displayLabel}" 키워드를 추가했습니다.`, 'success');
+            persistOfflineStateSnapshot();
             return true;
           },
           () => get().addManualKeyword(rawKeyword)
@@ -1157,8 +1538,12 @@ export function createNewsStore(deps: StoreDeps = {}) {
         }
         const oldNorm = normalizeKeyword(oldKeyword);
         const newTrimmed = newDisplayLabel.trim();
+        const parsedNew = parseKeywordExpression(newTrimmed);
         const newNorm = normalizeKeyword(newTrimmed);
-        if (!oldNorm || !newNorm) {
+        if (!oldNorm || !newNorm || (parsedNew.isExpression && !parsedNew.valid)) {
+          if (parsedNew.isExpression && parsedNew.error) {
+            notify(parsedNew.error, 'warning');
+          }
           return;
         }
 
@@ -1681,6 +2066,24 @@ export function createNewsStore(deps: StoreDeps = {}) {
           return bookmarks
             .map((bookmark): RankedArticle => ({
               ...bookmark.article,
+              matchedKeywords: [],
+              interestScore: 0,
+              freshnessScore: 0,
+              finalScore: 0,
+            }))
+            .filter(
+              (article) =>
+                matchesLanguage(article, selectedLanguage) &&
+                matchesKeywordFilter(article, activeKeywordFilter) &&
+                matchesSearchQuery(article, searchQuery)
+            );
+        }
+
+        if (selectedCategory === 'offline') {
+          return Object.values(get().offlineArticlesById)
+            .sort((a, b) => b.savedAt - a.savedAt)
+            .map((record): RankedArticle => ({
+              ...record.article,
               matchedKeywords: [],
               interestScore: 0,
               freshnessScore: 0,

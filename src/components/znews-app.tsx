@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
-import type { FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
+import type { Article, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
+import { useOnlineStatus, usePwaInstallPrompt } from '@/hooks/use-online-status';
 import { useNewsStore } from '@/store/use-news-store';
 import { FeedList } from './feed-list';
 import { HeaderBar } from './header-bar';
 import { InterestPanel } from './interest-panel';
 import { LoginModal } from './login-modal';
 import { MobileInterestDrawer } from './mobile-interest-drawer';
+import { OfflineReaderModal } from './offline-reader-modal';
 import { OnboardingModal } from './onboarding-modal';
 import { ToastBanner } from './toast-banner';
 
@@ -53,6 +55,9 @@ export function ZNewsApp({
   const isLoginModalOpen = useNewsStore((s) => s.isLoginModalOpen);
   const loginModalMessage = useNewsStore((s) => s.loginModalMessage);
   const toast = useNewsStore((s) => s.toast);
+  const offlineArticlesById = useNewsStore((s) => s.offlineArticlesById);
+  const savingOfflineIds = useNewsStore((s) => s.savingOfflineIds);
+  const isBatchSavingOffline = useNewsStore((s) => s.isBatchSavingOffline);
 
   const hydrate = useNewsStore((s) => s.hydrate);
   const syncFromServer = useNewsStore((s) => s.syncFromServer);
@@ -64,6 +69,9 @@ export function ZNewsApp({
   const clearToast = useNewsStore((s) => s.clearToast);
   const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
   const enrichVisibleArticles = useNewsStore((s) => s.enrichVisibleArticles);
+  const saveArticleOffline = useNewsStore((s) => s.saveArticleOffline);
+  const saveArticlesOfflineBatch = useNewsStore((s) => s.saveArticlesOfflineBatch);
+  const removeOfflineArticle = useNewsStore((s) => s.removeOfflineArticle);
   const completeOnboarding = useNewsStore((s) => s.completeOnboarding);
   const reopenOnboarding = useNewsStore((s) => s.reopenOnboarding);
   const closeOnboarding = useNewsStore((s) => s.closeOnboarding);
@@ -83,8 +91,13 @@ export function ZNewsApp({
   const setActiveKeywordFilter = useNewsStore((s) => s.setActiveKeywordFilter);
   const setSearchQuery = useNewsStore((s) => s.setSearchQuery);
 
+  const isOnline = useOnlineStatus();
+  const { canInstall: canInstallPwa, promptInstall } = usePwaInstallPrompt();
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [readerArticle, setReaderArticle] = useState<Article | null>(null);
   const lastSyncAtRef = useRef(0);
+  const wasOfflineRef = useRef(false);
+  const hasAutoPrefetchedRef = useRef(false);
 
   useEffect(() => {
     if (initialAuthEnabled !== undefined) {
@@ -100,8 +113,40 @@ export function ZNewsApp({
   }, [hydrate]);
 
   useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+      return;
+    }
+    if (wasOfflineRef.current) {
+      wasOfflineRef.current = false;
+      void syncFromServer();
+      void refreshAllFeeds();
+    }
+  }, [isOnline, syncFromServer, refreshAllFeeds]);
+
+  useEffect(() => {
+    if (
+      hasAutoPrefetchedRef.current ||
+      !isOnline ||
+      !isHydrated ||
+      defaultArticles.length === 0 ||
+      typeof indexedDB === 'undefined'
+    ) {
+      return;
+    }
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+      .connection;
+    if (connection?.saveData) {
+      return;
+    }
+    hasAutoPrefetchedRef.current = true;
+    void saveArticlesOfflineBatch(defaultArticles, { silent: true, maxCount: 6 });
+  }, [isOnline, isHydrated, defaultArticles, saveArticlesOfflineBatch]);
+
+  useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const nowMs = Date.now();
       if (nowMs - lastSyncAtRef.current < 5_000) return;
       lastSyncAtRef.current = nowMs;
@@ -121,6 +166,7 @@ export function ZNewsApp({
       activeKeywordFilter,
       searchQuery,
       bookmarks,
+      offlineArticlesById,
       defaultArticles,
       dynamicArticlesByKey,
       keywordScores,
@@ -150,6 +196,22 @@ export function ZNewsApp({
   const bookmarkedIds = useMemo(
     () => new Set(bookmarks.map((item) => item.articleId)),
     [bookmarks]
+  );
+
+  const savingOfflineIdSet = useMemo(() => new Set(savingOfflineIds), [savingOfflineIds]);
+  const offlineCount = useMemo(
+    () => Object.keys(offlineArticlesById).length,
+    [offlineArticlesById]
+  );
+
+  const handleOpenOfflineReader = useCallback(
+    (article: Article) => {
+      setReaderArticle(article);
+      if (isOnline && !offlineArticlesById[article.id]) {
+        void saveArticleOffline(article, { silent: true });
+      }
+    },
+    [isOnline, offlineArticlesById, saveArticleOffline]
   );
 
   const mutedRules = useMemo(() => rules.filter((rule) => rule.status === 'muted'), [rules]);
@@ -225,9 +287,13 @@ export function ZNewsApp({
         selectedLanguage={effectiveLanguage}
         selectedSortOrder={effectiveSortOrder}
         bookmarkCount={bookmarks.length}
+        offlineCount={offlineCount}
         interestCount={keywordScores.length}
         activeDynamicQueries={activeDynamicQueries}
         isRefreshing={isLoadingDefault || activeDynamicQueries.length > 0}
+        isOnline={isOnline}
+        canInstallPwa={canInstallPwa}
+        onInstallPwa={() => void promptInstall()}
         onSelectCategory={setSelectedCategory}
         onSelectLanguage={setSelectedLanguage}
         onSelectSortOrder={setSelectedSortOrder}
@@ -255,6 +321,10 @@ export function ZNewsApp({
             likedIds={likedIds}
             bookmarkedIds={bookmarkedIds}
             readIds={readIds}
+            offlineArticlesById={offlineArticlesById}
+            savingOfflineIds={savingOfflineIdSet}
+            isBatchSavingOffline={isBatchSavingOffline}
+            isOnline={isOnline}
             onClearKeywordFilter={() => setActiveKeywordFilter(null)}
             onSearchQueryChange={setSearchQuery}
             onRetry={() => void refreshAllFeeds()}
@@ -266,6 +336,9 @@ export function ZNewsApp({
               void dismissArticle(article, quickExclusion)
             }
             onKeywordClick={handleKeywordClick}
+            onSaveOffline={(article) => void saveArticleOffline(article)}
+            onOpenOfflineReader={handleOpenOfflineReader}
+            onBatchSaveOffline={(articles) => void saveArticlesOfflineBatch(articles)}
             onEnrichArticles={handleEnrichArticles}
           />
 
@@ -294,6 +367,16 @@ export function ZNewsApp({
         message={loginModalMessage}
         onLogin={login}
         onClose={closeLoginModal}
+      />
+
+      <OfflineReaderModal
+        article={readerArticle}
+        record={readerArticle ? (offlineArticlesById[readerArticle.id] ?? null) : null}
+        isLoading={readerArticle ? savingOfflineIdSet.has(readerArticle.id) : false}
+        isOnline={isOnline}
+        onClose={() => setReaderArticle(null)}
+        onSaveOffline={(article) => void saveArticleOffline(article)}
+        onRemoveOffline={(articleId) => void removeOfflineArticle(articleId)}
       />
 
       <ToastBanner toast={toast} onDismiss={clearToast} />

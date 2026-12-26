@@ -639,9 +639,16 @@ describe('Route Handlers', () => {
     expect(emptyQ.status).toBe(400);
 
     const longQ = await getSearchFeeds(
-      new NextRequest(`http://localhost/api/feeds/search?q=${'a'.repeat(81)}&lang=en`)
+      new NextRequest(`http://localhost/api/feeds/search?q=${'a'.repeat(161)}&lang=en`)
     );
     expect(longQ.status).toBe(400);
+
+    const invalidExpr = await getSearchFeeds(
+      new NextRequest(
+        `http://localhost/api/feeds/search?q=${encodeURIComponent('-채서안')}&lang=ko`
+      )
+    );
+    expect(invalidExpr.status).toBe(400);
 
     const invalidLang = await getSearchFeeds(
       new NextRequest('http://localhost/api/feeds/search?q=ai&lang=fr')
@@ -685,6 +692,143 @@ describe('Route Handlers', () => {
       new NextRequest('http://localhost/api/feeds/search?q=FailQuery&lang=en&refresh=1')
     );
     expect(errRes.status).toBe(502);
+  });
+
+  it('GET /api/feeds/search translates boolean expressions for Google News and strictly post-filters exclusions', async () => {
+    const prevId = process.env.NAVER_CLIENT_ID;
+    const prevSecret = process.env.NAVER_CLIENT_SECRET;
+    delete process.env.NAVER_CLIENT_ID;
+    delete process.env.NAVER_CLIENT_SECRET;
+
+    try {
+      const requestedUrls: string[] = [];
+      const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <item>
+    <title>중국 시안 반도체 공장 증설 착수 - 전자신문</title>
+    <link>https://news.google.com/rss/articles/xian-ok</link>
+    <pubDate>Fri, 19 Dec 2026 12:00:00 GMT</pubDate>
+    <description>중국 산시성 시안 현지 라인이 확대된다.</description>
+    <source>전자신문</source>
+  </item>
+  <item>
+    <title>배우 채서안 중국 시안 화보 공개 - 연예뉴스</title>
+    <link>https://news.google.com/rss/articles/xian-excluded</link>
+    <pubDate>Fri, 19 Dec 2026 13:00:00 GMT</pubDate>
+    <description>배우 채서안이 중국 시안에서 촬영을 마쳤다.</description>
+    <source>연예뉴스</source>
+  </item>
+  <item>
+    <title>서울시 디자인 시안 공모전 안내 - 매일경제</title>
+    <link>https://news.google.com/rss/articles/xian-no-china</link>
+    <pubDate>Fri, 19 Dec 2026 14:00:00 GMT</pubDate>
+    <description>시민 대상 공모전을 개최한다.</description>
+    <source>매일경제</source>
+  </item>
+</channel></rss>`;
+
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        requestedUrls.push(url);
+        return new Response(rssXml, { status: 200 });
+      });
+
+      const expr = '(시안|서안)&중국 -채서안';
+      const res = await getSearchFeeds(
+        new NextRequest(
+          `http://localhost/api/feeds/search?q=${encodeURIComponent(expr)}&lang=ko&refresh=1`
+        )
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(requestedUrls).toHaveLength(1);
+      expect(decodeURIComponent(requestedUrls[0])).toContain('(시안 OR 서안) 중국 -채서안');
+      expect(body.articles).toHaveLength(1);
+      expect(body.articles[0].title).toBe('중국 시안 반도체 공장 증설 착수');
+      expect(body.articles[0].originKeyword).toBe(expr);
+      expect(body.articles[0].keywords).not.toContain(expr);
+    } finally {
+      if (prevId !== undefined) process.env.NAVER_CLIENT_ID = prevId;
+      if (prevSecret !== undefined) process.env.NAVER_CLIENT_SECRET = prevSecret;
+    }
+  });
+
+  it('GET /api/feeds/search expands OR branches for Naver News API and filters results against full AST', async () => {
+    const prevId = process.env.NAVER_CLIENT_ID;
+    const prevSecret = process.env.NAVER_CLIENT_SECRET;
+    process.env.NAVER_CLIENT_ID = 'test-naver-id';
+    process.env.NAVER_CLIENT_SECRET = 'test-naver-secret';
+
+    try {
+      const naverQueries: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = new URL(
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        );
+        if (url.hostname === 'openapi.naver.com') {
+          const q = url.searchParams.get('query') ?? '';
+          naverQueries.push(q);
+          if (q === '시안 중국') {
+            return new Response(
+              JSON.stringify({
+                items: [
+                  {
+                    title: '중국 시안 고속철 신규 개통',
+                    originallink: 'https://www.yna.co.kr/view/xian-1',
+                    description: '중국 시안 교통망 확충 소식',
+                    pubDate: 'Fri, 19 Dec 2026 12:00:00 +0900',
+                  },
+                  {
+                    title: '채서안 중국 시안 인터뷰',
+                    originallink: 'https://www.yna.co.kr/view/chae-1',
+                    description: '배우 채서안이 중국 시안에서 인터뷰했다.',
+                    pubDate: 'Fri, 19 Dec 2026 13:00:00 +0900',
+                  },
+                ],
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  title: '중국 서안 병마용 특별전 개막',
+                  originallink: 'https://www.mk.co.kr/news/seoan-1',
+                  description: '중국 서안 유물 전시회 개막',
+                  pubDate: 'Fri, 19 Dec 2026 11:00:00 +0900',
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        // Google supplement returns empty RSS
+        return new Response('<rss version="2.0"><channel></channel></rss>', { status: 200 });
+      });
+
+      const expr = '(시안|서안)&중국 -채서안';
+      const res = await getSearchFeeds(
+        new NextRequest(
+          `http://localhost/api/feeds/search?q=${encodeURIComponent(expr)}&lang=ko&refresh=1`
+        )
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(naverQueries).toEqual(['시안 중국', '서안 중국']);
+      expect(body.articles.map((a: { title: string }) => a.title)).toEqual([
+        '중국 시안 고속철 신규 개통',
+        '중국 서안 병마용 특별전 개막',
+      ]);
+    } finally {
+      if (prevId !== undefined) process.env.NAVER_CLIENT_ID = prevId;
+      else delete process.env.NAVER_CLIENT_ID;
+      if (prevSecret !== undefined) process.env.NAVER_CLIENT_SECRET = prevSecret;
+      else delete process.env.NAVER_CLIENT_SECRET;
+    }
   });
 
   it('GET /api/feeds/default isolates partial source failures and returns healthy feeds', async () => {

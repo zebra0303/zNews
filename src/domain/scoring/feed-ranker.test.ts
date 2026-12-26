@@ -396,4 +396,62 @@ describe('rankAndBlendArticles', () => {
     expect(ranked[0].interestScore).toBeCloseTo(2.0, 6);
     expect(ranked[1].interestScore).toBeCloseTo(1.5, 6);
   });
+
+  it('matches boolean expression keywords against default feed titles/summaries and enforces exclusions', () => {
+    const exprLabel = '(시안|서안)&중국 -채서안';
+    const scores: KeywordScore[] = [
+      makeScore({ keyword: exprLabel, displayLabel: exprLabel, score: 3.0 }),
+    ];
+
+    const matchedXian = makeArticle({
+      id: 'xian-china',
+      url: 'https://example.com/xian-china',
+      title: '중국 산시성 시안 반도체 공장 투자 확대',
+      summary: '현지 공장 증설 소식',
+      publishedAt: isoHoursAgo(1),
+      keywords: ['반도체'],
+    });
+    const matchedSeoan = makeArticle({
+      id: 'seoan-china',
+      url: 'https://example.com/seoan-china',
+      title: '역사 도시 서안 관광 특집',
+      summary: '중국 여행 수요 증가',
+      publishedAt: isoHoursAgo(1),
+      keywords: ['여행'],
+    });
+    const excludedActor = makeArticle({
+      id: 'actor-excluded',
+      url: 'https://example.com/actor',
+      title: '배우 채서안, 중국 시안 방문',
+      summary: '현지 일정 소화',
+      publishedAt: isoHoursAgo(0.5),
+      keywords: ['연예'],
+      originKeyword: exprLabel,
+    });
+    const missingChina = makeArticle({
+      id: 'draft-only',
+      url: 'https://example.com/draft',
+      title: '서울시 신규 정책 시안 발표',
+      summary: '시민 의견 수렴 예정',
+      publishedAt: isoHoursAgo(0.5),
+      keywords: ['정책'],
+    });
+
+    const ranked = rankAndBlendArticles(
+      [missingChina, excludedActor, matchedSeoan, matchedXian],
+      scores,
+      new Set([exprLabel]),
+      NOW
+    );
+
+    const byId = new Map(ranked.map((a) => [a.id, a]));
+    expect(byId.get('xian-china')?.matchedKeywords).toEqual([exprLabel]);
+    expect(byId.get('xian-china')?.interestScore).toBeCloseTo(3.0, 6);
+    expect(byId.get('seoan-china')?.matchedKeywords).toEqual([exprLabel]);
+    expect(byId.get('seoan-china')?.interestScore).toBeCloseTo(3.0, 6);
+    expect(byId.get('actor-excluded')?.matchedKeywords).toEqual([]);
+    expect(byId.get('actor-excluded')?.interestScore).toBe(0);
+    expect(byId.get('draft-only')?.matchedKeywords).toEqual([]);
+    expect(byId.get('draft-only')?.interestScore).toBe(0);
+  });
 });

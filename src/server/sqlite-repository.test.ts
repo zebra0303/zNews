@@ -243,4 +243,52 @@ describe('SqliteNewsRepository', () => {
     expect(batch.get('art_meta_2')?.status).toBe('empty');
     repo2.close();
   });
+
+  it('prunes expired article_meta (>30d) and article_reader_cache (>14d) and handles chunked batch lookups (>200 IDs)', () => {
+    const repo = createTempRepo();
+    const NOW = Date.UTC(2036, 11, 20, 12, 0, 0);
+
+    // Seed expired & fresh meta + reader rows
+    repo.setCachedArticleMeta(
+      'old-meta',
+      { summary: 'Old meta', status: 'ok' },
+      NOW - 45 * MS_PER_DAY
+    );
+    repo.setCachedArticleMeta(
+      'fresh-meta',
+      { summary: 'Fresh meta', status: 'ok' },
+      NOW - 2 * MS_PER_DAY
+    );
+    repo.setCachedArticleReader(
+      'old-reader',
+      { paragraphs: ['Old body'], status: 'ok' },
+      NOW - 20 * MS_PER_DAY
+    );
+    repo.setCachedArticleReader(
+      'fresh-reader',
+      { paragraphs: ['Fresh body'], status: 'ok' },
+      NOW - 2 * MS_PER_DAY
+    );
+
+    repo.runMaintenance(NOW);
+
+    expect(repo.getCachedArticleMeta('old-meta')).toBeNull();
+    expect(repo.getCachedArticleMeta('fresh-meta')?.summary).toBe('Fresh meta');
+    expect(repo.getCachedArticleReader('old-reader')).toBeNull();
+    expect(repo.getCachedArticleReader('fresh-reader')?.paragraphs).toEqual(['Fresh body']);
+
+    // Verify chunked batch lookup handles >200 IDs cleanly
+    const ids: string[] = [];
+    for (let i = 0; i < 230; i += 1) {
+      const id = `chunk_art_${i}`;
+      ids.push(id);
+      if (i % 50 === 0) {
+        repo.setCachedArticleMeta(id, { summary: `Summary ${i}`, status: 'ok' }, NOW);
+      }
+    }
+    const batch = repo.getCachedArticleMetaBatch(ids);
+    expect(batch.size).toBe(5);
+    expect(batch.get('chunk_art_200')?.summary).toBe('Summary 200');
+    repo.close();
+  });
 });

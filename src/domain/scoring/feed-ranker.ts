@@ -1,4 +1,11 @@
 import { normalizeKeyword } from '../keywords/normalizer';
+import {
+  isKeywordExpression,
+  matchesPreparedExpression,
+  type ParsedKeywordExpression,
+  parseKeywordExpression,
+  prepareArticleHaystack,
+} from '../keywords/query-expression';
 import type { Article, ArticleSource, KeywordScore, RankedArticle } from '../types';
 import { canonicalizeUrl } from '../url';
 import { type ArticleExclusionContext, filterExcludedArticles } from './article-filter';
@@ -138,18 +145,40 @@ function collectNormalizedArticleKeywords(article: Article): string[] {
   return unique;
 }
 
-function buildScoreMap(keywordScores: KeywordScore[]): Map<string, KeywordScore> {
-  const map = new Map<string, KeywordScore>();
+interface PreparedScoreLookups {
+  plainMap: Map<string, KeywordScore>;
+  expressionEntries: Array<{ entry: KeywordScore; parsed: ParsedKeywordExpression }>;
+}
+
+function buildScoreLookups(keywordScores: KeywordScore[]): PreparedScoreLookups {
+  const plainMap = new Map<string, KeywordScore>();
+  const expressionMap = new Map<string, { entry: KeywordScore; parsed: ParsedKeywordExpression }>();
+
   for (const item of keywordScores) {
     if (item.status === 'muted') continue;
     const key = normalizeKeyword(item.keyword);
     if (!key) continue;
-    const existing = map.get(key);
+
+    const rawCandidate = item.displayLabel?.trim() || item.keyword;
+    const parsed = parseKeywordExpression(rawCandidate);
+    if (parsed.isExpression && parsed.valid) {
+      const existing = expressionMap.get(key);
+      if (!existing || item.score > existing.entry.score) {
+        expressionMap.set(key, { entry: item, parsed });
+      }
+      continue;
+    }
+
+    const existing = plainMap.get(key);
     if (!existing || item.score > existing.score) {
-      map.set(key, item);
+      plainMap.set(key, item);
     }
   }
-  return map;
+
+  return {
+    plainMap,
+    expressionEntries: Array.from(expressionMap.values()),
+  };
 }
 
 function buildNormalizedSet(values: Set<string>): Set<string> {
@@ -268,18 +297,37 @@ export function rankAndBlendArticles(
 
   if (filtered.length === 0) return [];
 
-  const scoreMap = buildScoreMap(keywordScores);
+  const { plainMap, expressionEntries } = buildScoreLookups(keywordScores);
   const activeOriginSet = buildNormalizedSet(activeOriginKeywords);
   const negativeMap = buildNegativeMap(exclusionCtx?.negativeAffinities);
 
   const scored: RankedArticle[] = filtered.map((article) => {
     const articleKeywords = collectNormalizedArticleKeywords(article);
     const matchedEntries: KeywordScore[] = [];
+    const matchedKeys = new Set<string>();
 
     for (const kw of articleKeywords) {
-      const match = scoreMap.get(kw);
-      if (match) {
+      const match = plainMap.get(kw);
+      if (match && !matchedKeys.has(kw)) {
+        matchedKeys.add(kw);
         matchedEntries.push(match);
+      }
+    }
+
+    const preparedHaystack =
+      expressionEntries.length > 0 ||
+      (article.originKeyword && isKeywordExpression(article.originKeyword))
+        ? prepareArticleHaystack(article)
+        : null;
+
+    if (preparedHaystack) {
+      for (const { entry, parsed } of expressionEntries) {
+        const key = normalizeKeyword(entry.keyword);
+        if (!key || matchedKeys.has(key)) continue;
+        if (matchesPreparedExpression(preparedHaystack, parsed)) {
+          matchedKeys.add(key);
+          matchedEntries.push(entry);
+        }
       }
     }
 
@@ -300,8 +348,15 @@ export function rankAndBlendArticles(
     const interestScore = Math.max(0, rawInterest + negativePenalty);
     const freshnessScore = computeFreshnessScore(article.publishedAt, nowMs);
     const normOrigin = article.originKeyword ? normalizeKeyword(article.originKeyword) : '';
+    const originPassesExpression =
+      !article.originKeyword ||
+      !isKeywordExpression(article.originKeyword) ||
+      (preparedHaystack !== null &&
+        matchesPreparedExpression(preparedHaystack, parseKeywordExpression(article.originKeyword)));
     const dynamicBonus =
-      normOrigin && activeOriginSet.has(normOrigin) ? DYNAMIC_ORIGIN_BONUS * freshnessScore : 0;
+      normOrigin && activeOriginSet.has(normOrigin) && originPassesExpression
+        ? DYNAMIC_ORIGIN_BONUS * freshnessScore
+        : 0;
 
     // Recency-first personalized score:
     // - Freshness decays with a 12h half-life and strongly boosts recent articles.

@@ -33,11 +33,24 @@ export const MAX_READ_ARTICLES = 5_000;
 export const MAX_DISMISSED_ARTICLES = 2_000;
 export const MAX_ARTICLE_KEYWORDS_CACHE = 5_000;
 export const MAX_ARTICLE_META_CACHE = 10_000;
+export const MAX_ARTICLE_READER_CACHE = 2_000;
+export const ARTICLE_META_MAX_AGE_DAYS = 30;
+export const ARTICLE_READER_MAX_AGE_DAYS = 14;
 export const MAINTENANCE_WRITE_INTERVAL = 100;
+export const MAINTENANCE_TIME_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const SQLITE_BATCH_CHUNK_SIZE = 200;
 
 export interface CachedArticleMeta {
   imageUrl?: string;
   summary?: string;
+  status: 'ok' | 'empty';
+  updatedAt: number;
+}
+
+export interface CachedArticleReader {
+  paragraphs: string[];
+  imageUrl?: string;
+  byline?: string;
   status: 'ok' | 'empty';
   updatedAt: number;
 }
@@ -112,6 +125,7 @@ function utcDayKey(timestampMs: number): { dayKey: string; noonMs: number } {
 export class SqliteNewsRepository implements NewsRepository {
   private readonly db: DatabaseSync;
   private writesSinceMaintenance = 0;
+  private lastMaintenanceAt = 0;
 
   constructor(dbFilePath: string) {
     if (dbFilePath !== ':memory:') {
@@ -123,6 +137,7 @@ export class SqliteNewsRepository implements NewsRepository {
 
   private initSchema(): void {
     this.db.exec(`
+      PRAGMA auto_vacuum = INCREMENTAL;
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
       PRAGMA busy_timeout = 5000;
@@ -199,6 +214,16 @@ export class SqliteNewsRepository implements NewsRepository {
         updated_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_article_meta_updated ON article_meta(updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS article_reader_cache (
+        article_id TEXT PRIMARY KEY,
+        paragraphs_json TEXT NOT NULL,
+        image_url TEXT,
+        byline TEXT,
+        status TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_article_reader_updated ON article_reader_cache(updated_at DESC);
     `);
   }
 
@@ -220,9 +245,12 @@ export class SqliteNewsRepository implements NewsRepository {
 
   private maybeScheduleMaintenance(): void {
     this.writesSinceMaintenance += 1;
-    if (this.writesSinceMaintenance >= MAINTENANCE_WRITE_INTERVAL) {
+    const nowMs = Date.now();
+    const timeDue =
+      this.lastMaintenanceAt > 0 && nowMs - this.lastMaintenanceAt >= MAINTENANCE_TIME_INTERVAL_MS;
+    if (this.writesSinceMaintenance >= MAINTENANCE_WRITE_INTERVAL || timeDue) {
       this.writesSinceMaintenance = 0;
-      this.runMaintenance(Date.now());
+      this.runMaintenance(nowMs);
     }
   }
 
@@ -365,6 +393,8 @@ export class SqliteNewsRepository implements NewsRepository {
         )
         .run(MAX_ARTICLE_KEYWORDS_CACHE);
 
+      const metaExpiryCutoff = nowMs - ARTICLE_META_MAX_AGE_DAYS * MS_PER_DAY;
+      this.db.prepare('DELETE FROM article_meta WHERE updated_at < ?').run(metaExpiryCutoff);
       this.db
         .prepare(
           `DELETE FROM article_meta
@@ -374,6 +404,19 @@ export class SqliteNewsRepository implements NewsRepository {
         )
         .run(MAX_ARTICLE_META_CACHE);
 
+      const readerExpiryCutoff = nowMs - ARTICLE_READER_MAX_AGE_DAYS * MS_PER_DAY;
+      this.db
+        .prepare('DELETE FROM article_reader_cache WHERE updated_at < ?')
+        .run(readerExpiryCutoff);
+      this.db
+        .prepare(
+          `DELETE FROM article_reader_cache
+           WHERE article_id NOT IN (
+             SELECT article_id FROM article_reader_cache ORDER BY updated_at DESC LIMIT ?
+           )`
+        )
+        .run(MAX_ARTICLE_READER_CACHE);
+
       return {
         prunedAncientEvents,
         compactedSourceEvents: candidates.length,
@@ -381,6 +424,9 @@ export class SqliteNewsRepository implements NewsRepository {
       };
     });
 
+    this.lastMaintenanceAt = nowMs;
+    this.db.exec('PRAGMA incremental_vacuum(200)');
+    this.db.exec('PRAGMA wal_checkpoint(PASSIVE)');
     this.db.exec('PRAGMA optimize');
     return report;
   }
@@ -461,17 +507,20 @@ export class SqliteNewsRepository implements NewsRepository {
     const uniqueIds = Array.from(new Set(articleIds.filter((id) => id.trim().length > 0)));
     if (uniqueIds.length === 0) return result;
 
-    const placeholders = uniqueIds.map(() => '?').join(', ');
-    const rows = this.db
-      .prepare(
-        `SELECT article_id, keywords_json FROM article_keywords WHERE article_id IN (${placeholders})`
-      )
-      .all(...uniqueIds) as unknown as Array<{ article_id: string; keywords_json: string }>;
+    for (let offset = 0; offset < uniqueIds.length; offset += SQLITE_BATCH_CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(offset, offset + SQLITE_BATCH_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(
+          `SELECT article_id, keywords_json FROM article_keywords WHERE article_id IN (${placeholders})`
+        )
+        .all(...chunk) as unknown as Array<{ article_id: string; keywords_json: string }>;
 
-    for (const row of rows) {
-      const parsed = parseKeywordsJson(row.keywords_json);
-      if (parsed.length > 0) {
-        result.set(row.article_id, parsed);
+      for (const row of rows) {
+        const parsed = parseKeywordsJson(row.keywords_json);
+        if (parsed.length > 0) {
+          result.set(row.article_id, parsed);
+        }
       }
     }
     return result;
@@ -490,6 +539,7 @@ export class SqliteNewsRepository implements NewsRepository {
            updated_at = excluded.updated_at`
       )
       .run(articleId, JSON.stringify(cleaned), source, Date.now());
+    this.maybeScheduleMaintenance();
   }
 
   getCachedArticleMeta(articleId: string): CachedArticleMeta | null {
@@ -514,28 +564,31 @@ export class SqliteNewsRepository implements NewsRepository {
     const uniqueIds = Array.from(new Set(articleIds.filter((id) => id.trim().length > 0)));
     if (uniqueIds.length === 0) return result;
 
-    const placeholders = uniqueIds.map(() => '?').join(', ');
-    const rows = this.db
-      .prepare(
-        `SELECT article_id, image_url, summary, status, updated_at
-         FROM article_meta
-         WHERE article_id IN (${placeholders})`
-      )
-      .all(...uniqueIds) as unknown as Array<{
-      article_id: string;
-      image_url: string | null;
-      summary: string | null;
-      status: string;
-      updated_at: number;
-    }>;
+    for (let offset = 0; offset < uniqueIds.length; offset += SQLITE_BATCH_CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(offset, offset + SQLITE_BATCH_CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(
+          `SELECT article_id, image_url, summary, status, updated_at
+           FROM article_meta
+           WHERE article_id IN (${placeholders})`
+        )
+        .all(...chunk) as unknown as Array<{
+        article_id: string;
+        image_url: string | null;
+        summary: string | null;
+        status: string;
+        updated_at: number;
+      }>;
 
-    for (const row of rows) {
-      result.set(row.article_id, {
-        ...(row.image_url ? { imageUrl: row.image_url } : {}),
-        ...(row.summary ? { summary: row.summary } : {}),
-        status: row.status === 'ok' ? 'ok' : 'empty',
-        updatedAt: row.updated_at,
-      });
+      for (const row of rows) {
+        result.set(row.article_id, {
+          ...(row.image_url ? { imageUrl: row.image_url } : {}),
+          ...(row.summary ? { summary: row.summary } : {}),
+          status: row.status === 'ok' ? 'ok' : 'empty',
+          updatedAt: row.updated_at,
+        });
+      }
     }
     return result;
   }
@@ -560,6 +613,60 @@ export class SqliteNewsRepository implements NewsRepository {
            updated_at = excluded.updated_at`
       )
       .run(trimmedId, imageUrl, summary, meta.status, updatedAt);
+    this.maybeScheduleMaintenance();
+  }
+
+  getCachedArticleReader(articleId: string): CachedArticleReader | null {
+    const trimmedId = articleId.trim();
+    if (!trimmedId) return null;
+    const row = this.db
+      .prepare(
+        `SELECT paragraphs_json, image_url, byline, status, updated_at
+         FROM article_reader_cache
+         WHERE article_id = ?`
+      )
+      .get(trimmedId) as
+      | {
+          paragraphs_json: string;
+          image_url: string | null;
+          byline: string | null;
+          status: string;
+          updated_at: number;
+        }
+      | undefined;
+    if (!row) return null;
+    return {
+      paragraphs: parseKeywordsJson(row.paragraphs_json),
+      ...(row.image_url ? { imageUrl: row.image_url } : {}),
+      ...(row.byline ? { byline: row.byline } : {}),
+      status: row.status === 'ok' ? 'ok' : 'empty',
+      updatedAt: row.updated_at,
+    };
+  }
+
+  setCachedArticleReader(
+    articleId: string,
+    reader: { paragraphs: string[]; imageUrl?: string; byline?: string; status: 'ok' | 'empty' },
+    updatedAt: number = Date.now()
+  ): void {
+    const trimmedId = articleId.trim();
+    if (!trimmedId) return;
+    const paragraphsJson = JSON.stringify(reader.paragraphs);
+    const imageUrl = reader.imageUrl?.trim() || null;
+    const byline = reader.byline?.trim() || null;
+    this.db
+      .prepare(
+        `INSERT INTO article_reader_cache (article_id, paragraphs_json, image_url, byline, status, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(article_id) DO UPDATE SET
+           paragraphs_json = excluded.paragraphs_json,
+           image_url = COALESCE(excluded.image_url, article_reader_cache.image_url),
+           byline = COALESCE(excluded.byline, article_reader_cache.byline),
+           status = excluded.status,
+           updated_at = excluded.updated_at`
+      )
+      .run(trimmedId, paragraphsJson, imageUrl, byline, reader.status, updatedAt);
+    this.maybeScheduleMaintenance();
   }
 
   async clearEvents(): Promise<void> {

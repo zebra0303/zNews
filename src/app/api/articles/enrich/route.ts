@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Article, ArticleSource } from '@/domain/types';
 import { sanitizeHttpUrl } from '@/domain/url';
+import { attachSlidingSessionCookieIfNeeded } from '@/server/auth';
 import { enrichArticlesWithOpenGraph, isEnrichableArticle } from '@/server/og-enricher';
 import { getServerRepository } from '@/server/sqlite-repository';
 
@@ -124,7 +125,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ enriched }, { headers: { 'Cache-Control': 'no-store' } });
+    const response = NextResponse.json({ enriched }, { headers: { 'Cache-Control': 'no-store' } });
+    return attachSlidingSessionCookieIfNeeded(request, response);
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Article enrichment failed.' },

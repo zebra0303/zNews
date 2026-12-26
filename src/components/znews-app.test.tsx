@@ -759,4 +759,212 @@ describe('ZNewsApp', () => {
     fireEvent.click(screen.getByRole('button', { name: '검색어 지우기' }));
     expect(screen.getByText('우주망원경으로 관측한 외계 행성')).toBeInTheDocument();
   });
+
+  it('supports boolean expression syntax in both manual keyword input (with live preview) and feed search bar', async () => {
+    const requestedQueries: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(toRequestUrl(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([]));
+      }
+      if (url.pathname === '/api/feeds/search') {
+        const q = url.searchParams.get('q') ?? '';
+        requestedQueries.push(q);
+        return jsonResponse(makeSearchResponse(q, 'ko', []));
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [
+        makeArticle({
+          id: 'xian-ok',
+          title: '중국 시안 반도체 공장 투자 확대',
+          summary: '산시성 시안 현지 라인 증설',
+          keywords: ['반도체'],
+        }),
+        makeArticle({
+          id: 'seoan-ok',
+          title: '서안 고대 유적지 복원 완료',
+          summary: '중국 문화유산 보존 프로젝트',
+          keywords: ['문화'],
+        }),
+        makeArticle({
+          id: 'chae-excluded',
+          title: '배우 채서안, 중국 시안 방문',
+          summary: '현지 인터뷰 진행',
+          keywords: ['연예'],
+        }),
+        makeArticle({
+          id: 'draft-excluded',
+          title: '서울시 정책 시안 발표',
+          summary: '시민 의견 수렴',
+          keywords: ['정책'],
+        }),
+      ],
+      dynamicArticlesByKey: {},
+      sourceStatuses: null,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: true,
+      isLoginModalOpen: false,
+      loginModalMessage: null,
+    });
+
+    render(<ZNewsApp />);
+
+    // 1. Feed quick search bar evaluates boolean expression live
+    const searchInput = screen.getByLabelText('피드 내 기사 검색');
+    fireEvent.change(searchInput, { target: { value: '(시안|서안)&중국 -채서안' } });
+
+    expect(screen.getByText('조건식 해석')).toBeInTheDocument();
+    expect(screen.getByText('중국 시안 반도체 공장 투자 확대')).toBeInTheDocument();
+    expect(screen.getByText('서안 고대 유적지 복원 완료')).toBeInTheDocument();
+    expect(screen.queryByText('배우 채서안, 중국 시안 방문')).not.toBeInTheDocument();
+    expect(screen.queryByText('서울시 정책 시안 발표')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '검색어 지우기' }));
+
+    // 2. Manual keyword registration shows live preview, blocks invalid expression, and registers valid one
+    const sidebar = screen.getByRole('complementary', { name: '관심사 및 설정' });
+    const keywordInput = within(sidebar).getByLabelText('관심 키워드 추가');
+    const addBtn = within(sidebar).getByRole('button', { name: '키워드 추가' });
+
+    fireEvent.change(keywordInput, { target: { value: '-채서안' } });
+    expect(
+      within(sidebar).getByText('포함할 검색어를 1개 이상 입력해 주세요.')
+    ).toBeInTheDocument();
+    expect(addBtn).toBeDisabled();
+
+    fireEvent.change(keywordInput, { target: { value: '(시안|서안)&중국 -채서안' } });
+    expect(within(sidebar).getByText('조건식 해석')).toBeInTheDocument();
+    expect(within(sidebar).getByText('제외:채서안')).toBeInTheDocument();
+    expect(addBtn).not.toBeDisabled();
+
+    fireEvent.click(addBtn);
+
+    await waitFor(() => {
+      expect(within(sidebar).getByText('(시안|서안)&중국 -채서안')).toBeInTheDocument();
+      expect(within(sidebar).getByText('조건식')).toBeInTheDocument();
+    });
+    expect(requestedQueries).toContain('(시안|서안)&중국 -채서안');
+  });
+
+  it('saves an article for offline reading and opens the built-in Offline Reader modal when offline', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(toRequestUrl(input), 'http://localhost');
+      if (url.pathname === '/api/articles/reader') {
+        return jsonResponse({
+          contents: {
+            'offline-art-1': {
+              paragraphs: [
+                '오프라인에서도 읽을 수 있는 첫 번째 추출 문단입니다.',
+                '비행기 모드에서도 깔끔하게 표시되는 두 번째 문단입니다.',
+              ],
+              byline: '홍길동 기자',
+              fallbackOnly: false,
+            },
+          },
+        });
+      }
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([]));
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      offlineArticlesById: {},
+      savingOfflineIds: [],
+      isBatchSavingOffline: false,
+      defaultArticles: [
+        makeArticle({
+          id: 'offline-art-1',
+          title: '오프라인 저장 테스트용 AI 뉴스',
+          summary: '기사 요약입니다.',
+          keywords: ['AI'],
+        }),
+      ],
+      dynamicArticlesByKey: {},
+      sourceStatuses: null,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: true,
+      isLoginModalOpen: false,
+      loginModalMessage: null,
+    });
+
+    render(<ZNewsApp />);
+
+    const card = screen.getByText('오프라인 저장 테스트용 AI 뉴스').closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: '저장' }));
+
+    await waitFor(() => {
+      expect(within(card).getByRole('button', { name: '리더' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '오프라인 (1)' })).toBeInTheDocument();
+    });
+
+    // Simulate going offline and clicking the article headline
+    const onLineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      fireEvent(window, new Event('offline'));
+      await waitFor(() => {
+        expect(
+          screen.getByText(/오프라인 모드 · 저장된 피드와 오프라인 기사 1건/)
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(within(card).getByRole('link', { name: '오프라인 저장 테스트용 AI 뉴스' }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByText('오프라인에서도 읽을 수 있는 첫 번째 추출 문단입니다.')
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText('비행기 모드에서도 깔끔하게 표시되는 두 번째 문단입니다.')
+        ).toBeInTheDocument();
+      });
+    } finally {
+      onLineSpy.mockRestore();
+      fireEvent(window, new Event('online'));
+    }
+  });
 });

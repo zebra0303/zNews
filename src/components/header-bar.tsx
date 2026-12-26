@@ -1,6 +1,15 @@
 'use client';
 
-import { Loader2, Lock, LogOut, RefreshCw, Settings2, SlidersHorizontal } from 'lucide-react';
+import {
+  Download,
+  Loader2,
+  Lock,
+  LogOut,
+  RefreshCw,
+  Settings2,
+  SlidersHorizontal,
+  WifiOff,
+} from 'lucide-react';
 import Link from 'next/link';
 import type { FeedCategoryFilter, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
 
@@ -9,9 +18,13 @@ export interface HeaderBarProps {
   selectedLanguage: FeedLanguageFilter;
   selectedSortOrder: FeedSortOrder;
   bookmarkCount: number;
+  offlineCount?: number;
   interestCount: number;
   activeDynamicQueries: string[];
   isRefreshing: boolean;
+  isOnline?: boolean;
+  canInstallPwa?: boolean;
+  onInstallPwa?: () => void;
   onSelectCategory: (category: FeedCategoryFilter) => void;
   onSelectLanguage: (language: FeedLanguageFilter) => void;
   onSelectSortOrder: (sortOrder: FeedSortOrder) => void;
@@ -30,6 +43,7 @@ const CATEGORY_OPTIONS: Array<{ value: FeedCategoryFilter; label: string }> = [
   { value: 'tech', label: '테크' },
   { value: 'science-math', label: '과학·수학' },
   { value: 'bookmarks', label: '북마크' },
+  { value: 'offline', label: '오프라인' },
 ];
 
 const LANGUAGE_OPTIONS: Array<{ value: FeedLanguageFilter; label: string }> = [
@@ -54,9 +68,13 @@ export function HeaderBar({
   selectedLanguage,
   selectedSortOrder,
   bookmarkCount,
+  offlineCount = 0,
   interestCount,
   activeDynamicQueries,
   isRefreshing,
+  isOnline = true,
+  canInstallPwa = false,
+  onInstallPwa,
   onSelectCategory,
   onSelectLanguage,
   onSelectSortOrder,
@@ -104,11 +122,23 @@ export function HeaderBar({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {canInstallPwa && onInstallPwa && (
+              <button
+                type="button"
+                onClick={onInstallPwa}
+                title="홈 화면에 앱으로 설치"
+                className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/90 px-2 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:px-2.5 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">앱 설치</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onRefresh}
-              disabled={isRefreshing}
-              title="새로고침"
+              disabled={isRefreshing || !isOnline}
+              title={isOnline ? '새로고침' : '오프라인 상태에서는 새로고침할 수 없습니다'}
               className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-zinc-200/90 bg-zinc-50 px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-55 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
             >
               <RefreshCw
@@ -182,7 +212,11 @@ export function HeaderBar({
             {CATEGORY_OPTIONS.map((option) => {
               const active = selectedCategory === option.value;
               const label =
-                option.value === 'bookmarks' ? `북마크 (${bookmarkCount})` : option.label;
+                option.value === 'bookmarks'
+                  ? `북마크 (${bookmarkCount})`
+                  : option.value === 'offline'
+                    ? `오프라인 (${offlineCount})`
+                    : option.label;
               return (
                 <button
                   key={option.value}
@@ -253,6 +287,30 @@ export function HeaderBar({
             </div>
           </div>
         </div>
+
+        {!isOnline && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-2 border-t border-amber-200/80 bg-amber-50/90 py-1.5 text-[11px] font-semibold text-amber-900 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-200"
+          >
+            <div className="flex items-center gap-1.5">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                오프라인 모드 · 저장된 피드와 오프라인 기사 {offlineCount}건을 읽을 수 있습니다.
+              </span>
+            </div>
+            {offlineCount > 0 && selectedCategory !== 'offline' && (
+              <button
+                type="button"
+                onClick={() => onSelectCategory('offline')}
+                className="shrink-0 rounded-md bg-amber-900/10 px-2 py-0.5 text-[11px] font-bold hover:bg-amber-900/20 dark:bg-amber-300/15 dark:hover:bg-amber-300/25"
+              >
+                저장함 보기
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

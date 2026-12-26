@@ -7,6 +7,20 @@ const eslintConfig = [
   ...nextTs,
   prettier,
   {
+    files: ['public/sw.js'],
+    languageOptions: {
+      globals: {
+        self: 'readonly',
+        caches: 'readonly',
+        fetch: 'readonly',
+        URL: 'readonly',
+        Request: 'readonly',
+        Response: 'readonly',
+        clients: 'readonly',
+      },
+    },
+  },
+  {
     ignores: [
       '.next/**',
       'out/**',

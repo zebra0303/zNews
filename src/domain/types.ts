@@ -66,6 +66,16 @@ export interface BookmarkedArticle {
   bookmarkedAt: number;
 }
 
+export interface OfflineArticleRecord {
+  articleId: string;
+  article: Article;
+  paragraphs: string[];
+  byline?: string;
+  imageUrl?: string;
+  fallbackOnly: boolean;
+  savedAt: number;
+}
+
 export interface UserSettings {
   halfLifeDays: number;
   maxDynamicKeywords: number;
@@ -126,7 +136,7 @@ export interface SearchFeedsResponse {
 }
 
 export type FeedCategoryFilter =
-  'all' | 'personalized' | 'general' | 'tech' | 'science-math' | 'bookmarks';
+  'all' | 'personalized' | 'general' | 'tech' | 'science-math' | 'bookmarks' | 'offline';
 
 export type FeedLanguageFilter = 'all' | 'ko' | 'en';
 

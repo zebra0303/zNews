@@ -8,7 +8,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,11 +20,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,7 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kr.pe.zlog.znews.prefs.AppPreferences
 import kr.pe.zlog.znews.routing.AppTab
@@ -54,6 +65,7 @@ fun ZNewsMobileApp(
   hasOpenedArticle: Boolean,
   adBlockEnabled: Boolean,
   articleTextZoom: Int,
+  isOnline: Boolean = true,
   onSelectTab: (AppTab) -> Unit,
   onToggleAdBlock: () -> Unit,
   onChangeArticleTextZoom: (Int) -> Unit,
@@ -131,13 +143,38 @@ fun ZNewsMobileApp(
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       if (currentTab == AppTab.ARTICLE_VIEWER) {
-        ArticleTopBar(
-          state = articleState,
-          textZoom = articleTextZoom,
-          isImmersive = isImmersiveArticle,
-          adBlockEnabled = adBlockEnabled,
-          actions = articleBarActions,
-        )
+        Column {
+          ArticleTopBar(
+            state = articleState,
+            textZoom = articleTextZoom,
+            isImmersive = isImmersiveArticle,
+            adBlockEnabled = adBlockEnabled,
+            actions = articleBarActions,
+          )
+          if (!isOnline) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.WifiOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(14.dp),
+              )
+              Text(
+                text = "오프라인 모드 · 캐시된 페이지나 zNews 오프라인 저장함을 이용할 수 있습니다",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+            }
+          }
+        }
       }
     },
     bottomBar = {

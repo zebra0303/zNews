@@ -1,6 +1,6 @@
 'use client';
 
-import { RotateCcw, ShieldBan } from 'lucide-react';
+import { BookOpen, RotateCcw, ShieldBan } from 'lucide-react';
 import { useId, useState } from 'react';
 import { MAX_HALF_LIFE_DAYS, MIN_HALF_LIFE_DAYS } from '@/domain/scoring/time-decay';
 import type { KeywordRule, UserSettings } from '@/domain/types';
@@ -10,9 +10,11 @@ export interface AlgorithmSettingsSectionProps {
   eventsCount: number;
   mutedRules: KeywordRule[];
   dismissedCount: number;
+  offlineSavedCount?: number;
   onChangeHalfLifeDays: (days: number) => Promise<void>;
   onUnmuteKeyword: (keyword: string) => Promise<void>;
   onClearDismissedArticles: () => Promise<void>;
+  onClearOfflineArticles?: () => Promise<void>;
   onResetHistory: () => Promise<void>;
 }
 
@@ -21,9 +23,11 @@ export function AlgorithmSettingsSection({
   eventsCount,
   mutedRules,
   dismissedCount,
+  offlineSavedCount = 0,
   onChangeHalfLifeDays,
   onUnmuteKeyword,
   onClearDismissedArticles,
+  onClearOfflineArticles,
   onResetHistory,
 }: AlgorithmSettingsSectionProps) {
   const headingId = useId();
@@ -139,6 +143,31 @@ export function AlgorithmSettingsSection({
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               숨긴 기사 모두 복원
             </button>
+
+            {onClearOfflineArticles && (
+              <div className="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+                <p className="flex items-center justify-between text-xs tabular-nums text-zinc-600 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1">
+                    <BookOpen
+                      className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400"
+                      aria-hidden="true"
+                    />
+                    기기 오프라인 저장함
+                  </span>
+                  <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                    {offlineSavedCount}건
+                  </strong>
+                </p>
+                <button
+                  type="button"
+                  disabled={offlineSavedCount === 0}
+                  onClick={() => void onClearOfflineArticles()}
+                  className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                >
+                  오프라인 저장함 비우기
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800">

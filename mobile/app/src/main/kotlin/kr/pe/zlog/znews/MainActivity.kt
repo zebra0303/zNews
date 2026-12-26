@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kr.pe.zlog.znews.network.NetworkMonitor
 import kr.pe.zlog.znews.prefs.AppPreferences
 import kr.pe.zlog.znews.routing.AppTab
 import kr.pe.zlog.znews.routing.UrlRouter
@@ -23,10 +24,12 @@ import kr.pe.zlog.znews.webview.WebViewPageState
 class MainActivity : ComponentActivity() {
 
   private lateinit var preferences: AppPreferences
+  private lateinit var networkMonitor: NetworkMonitor
 
   private var zNewsWebView by mutableStateOf<WebView?>(null)
   private var articleWebView by mutableStateOf<WebView?>(null)
 
+  private var isOnline by mutableStateOf(true)
   private var currentTab by mutableStateOf(AppTab.ZNEWS)
   private var hasOpenedArticle by mutableStateOf(false)
   private var adBlockEnabled by mutableStateOf(AppPreferences.DEFAULT_AD_BLOCK_ENABLED)
@@ -42,8 +45,28 @@ class MainActivity : ComponentActivity() {
     adBlockEnabled = preferences.adBlockEnabled
     articleTextZoom = preferences.articleTextZoom
 
+    isOnline = NetworkMonitor.isCurrentlyOnline(this)
+    WebViewFactory.configureServiceWorkerSupport(isOnline)
+
     articleWebView = buildArticleWebView()
     zNewsWebView = buildZNewsWebView(UrlRouter.ZNEWS_HOME_URL)
+
+    networkMonitor = NetworkMonitor(this).also { monitor ->
+      monitor.register { online ->
+        val recoveredFromOffline = !isOnline && online
+        isOnline = online
+        WebViewFactory.applyOfflineCacheMode(zNewsWebView, online)
+        WebViewFactory.applyOfflineCacheMode(articleWebView, online)
+        if (recoveredFromOffline) {
+          if (zNewsState.errorMessage != null) {
+            zNewsWebView?.reload()
+          }
+          if (currentTab == AppTab.ARTICLE_VIEWER && articleState.errorMessage != null) {
+            articleWebView?.reload()
+          }
+        }
+      }
+    }
 
     setContent {
       val currentZNews = zNewsWebView
@@ -59,6 +82,7 @@ class MainActivity : ComponentActivity() {
             hasOpenedArticle = hasOpenedArticle,
             adBlockEnabled = adBlockEnabled,
             articleTextZoom = articleTextZoom,
+            isOnline = isOnline,
             onSelectTab = { tab -> currentTab = tab },
             onToggleAdBlock = {
               val next = !adBlockEnabled
@@ -99,6 +123,7 @@ class MainActivity : ComponentActivity() {
     return WebViewFactory.createZNewsWebView(
       context = this,
       initialUrl = initialUrl,
+      isOnline = { isOnline },
       onStateChanged = { nextState -> zNewsState = nextState },
       onOpenArticle = { articleUrl ->
         hasOpenedArticle = true
@@ -122,6 +147,7 @@ class MainActivity : ComponentActivity() {
     return WebViewFactory.createArticleWebView(
       context = this,
       initialTextZoom = articleTextZoom,
+      isOnline = { isOnline },
       onStateChanged = { nextState -> articleState = nextState },
       isAdBlockEnabled = { adBlockEnabled },
       onRenderProcessGone = { recreateArticleWebView() },
@@ -168,6 +194,9 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
+    if (::networkMonitor.isInitialized) {
+      networkMonitor.unregister()
+    }
     destroyWebViewSafely(zNewsWebView)
     destroyWebViewSafely(articleWebView)
     zNewsWebView = null

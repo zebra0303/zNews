@@ -1,5 +1,6 @@
 import { extractKeywords } from '@/domain/keywords/extractor';
 import { normalizeKeyword, stripHtmlAndDecode } from '@/domain/keywords/normalizer';
+import { isKeywordExpression } from '@/domain/keywords/query-expression';
 import type { Article } from '@/domain/types';
 import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
 import { isDuplicateOrLowValueSummary } from '@/server/article-summary';
@@ -167,7 +168,7 @@ export function parseNaverNewsJson(
     });
 
     let keywords = extracted;
-    if (originTrimmed) {
+    if (originTrimmed && !isKeywordExpression(originTrimmed)) {
       const originNorm = normalizeKeyword(originTrimmed);
       const hasOrigin = extracted.some((kw) => normalizeKeyword(kw) === originNorm);
       if (!hasOrigin) {
@@ -193,13 +194,20 @@ export function parseNaverNewsJson(
   return articles;
 }
 
+export interface FetchNaverNewsSearchOptions {
+  originKeyword?: string;
+  display?: number;
+  limit?: number;
+}
+
 /**
  * Searches Korean news via Naver News Open API (requires NAVER_CLIENT_ID & NAVER_CLIENT_SECRET).
  */
 export async function fetchNaverNewsSearch(
   query: string,
   bypassCache = false,
-  creds?: NaverNewsCredentials
+  creds?: NaverNewsCredentials,
+  options?: FetchNaverNewsSearchOptions
 ): Promise<Article[]> {
   const { clientId, clientSecret } = resolveNaverCredentials(creds);
   if (!clientId || !clientSecret) {
@@ -207,7 +215,10 @@ export async function fetchNaverNewsSearch(
   }
 
   const trimmed = query.trim();
-  const cacheKey = `naver:search:${trimmed.toLowerCase()}`;
+  const originKeyword = options?.originKeyword?.trim() || trimmed;
+  const display = Math.min(100, Math.max(1, options?.display ?? 12));
+  const limit = Math.min(display, Math.max(1, options?.limit ?? 10));
+  const cacheKey = `naver:search:${trimmed.toLowerCase()}:${originKeyword.toLowerCase()}:${display}:${limit}`;
   if (!bypassCache) {
     const cached = naverSearchCache.get(cacheKey);
     if (cached) return cached;
@@ -215,7 +226,7 @@ export async function fetchNaverNewsSearch(
 
   const params = new URLSearchParams({
     query: trimmed,
-    display: '12',
+    display: String(display),
     sort: 'date',
   });
 
@@ -234,7 +245,7 @@ export async function fetchNaverNewsSearch(
   }
 
   const payload = (await res.json()) as NaverNewsSearchPayload;
-  const articles = parseNaverNewsJson(payload, { originKeyword: trimmed, limit: 10 });
+  const articles = parseNaverNewsJson(payload, { originKeyword, limit });
   naverSearchCache.set(cacheKey, articles, NAVER_SEARCH_CACHE_TTL_MS);
   return articles;
 }

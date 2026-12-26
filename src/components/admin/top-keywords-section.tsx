@@ -2,9 +2,14 @@
 
 import { Check, EyeOff, Minus, Pencil, Pin, PinOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useId, useMemo, useState } from 'react';
-import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import { parseKeywordExpression } from '@/domain/keywords/query-expression';
 import type { FeedLanguageFilter, KeywordScore } from '@/domain/types';
-import { parseKeywordInputList } from '@/store/store-helpers';
+import { validateKeywordInputList } from '@/store/store-helpers';
+import {
+  KeywordExpressionPreview,
+  KeywordLabelBadge,
+  KeywordSyntaxHelp,
+} from '../keyword-expression-preview';
 
 const TOP_KEYWORDS_LIMIT = 30;
 
@@ -49,11 +54,19 @@ export function TopKeywordsSection({
   const [confirmDeleteKeyword, setConfirmDeleteKeyword] = useState<string | null>(null);
 
   const maxScore = useMemo(() => Math.max(topKeywords[0]?.score ?? 1, 1), [topKeywords]);
-  const canAddKeyword = normalizeKeyword(newKeywordInput).length >= 2;
+  const newInputValidation = useMemo(
+    () => validateKeywordInputList(newKeywordInput),
+    [newKeywordInput]
+  );
+  const canAddKeyword =
+    newInputValidation.validItems.length > 0 && newInputValidation.firstError === null;
+
+  const editParsed = useMemo(() => parseKeywordExpression(editValue), [editValue]);
+  const canSaveEdit = editParsed.valid;
 
   const submitNewKeywords = async () => {
-    const parts = parseKeywordInputList(newKeywordInput);
-    if (parts.length === 0) return;
+    if (!canAddKeyword) return;
+    const parts = newInputValidation.validItems;
 
     setNewKeywordInput('');
     for (const part of parts) {
@@ -86,7 +99,7 @@ export function TopKeywordsSection({
 
   const commitEditing = async (oldKeyword: string) => {
     const trimmed = editValue.trim();
-    if (!normalizeKeyword(trimmed)) return;
+    if (!parseKeywordExpression(trimmed).valid) return;
     await onRenameKeyword(oldKeyword, trimmed);
     cancelEditing();
   };
@@ -130,31 +143,32 @@ export function TopKeywordsSection({
           </p>
         </div>
 
-        <form
-          onSubmit={handleNewKeywordSubmit}
-          className="flex w-full items-center gap-2 sm:w-auto sm:min-w-80"
-        >
-          <label htmlFor={newKeywordInputId} className="sr-only">
-            새 키워드 추가
-          </label>
-          <input
-            id={newKeywordInputId}
-            type="text"
-            value={newKeywordInput}
-            onChange={(e) => setNewKeywordInput(e.target.value)}
-            onKeyDown={handleNewKeywordKeyDown}
-            placeholder="새 키워드 추가 (예: 아이폰18, GPT-5)"
-            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
-          />
-          <button
-            type="submit"
-            disabled={!canAddKeyword}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>추가</span>
-          </button>
-        </form>
+        <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:min-w-96">
+          <form onSubmit={handleNewKeywordSubmit} className="flex w-full items-center gap-2">
+            <label htmlFor={newKeywordInputId} className="sr-only">
+              새 키워드 추가
+            </label>
+            <input
+              id={newKeywordInputId}
+              type="text"
+              value={newKeywordInput}
+              onChange={(e) => setNewKeywordInput(e.target.value)}
+              onKeyDown={handleNewKeywordKeyDown}
+              placeholder="새 키워드 / 조건식 (예: (시안|서안)&중국 -채서안)"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+            />
+            <button
+              type="submit"
+              disabled={!canAddKeyword}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>추가</span>
+            </button>
+          </form>
+          <KeywordExpressionPreview value={newKeywordInput} allowCommaList />
+          <KeywordSyntaxHelp onInsertExample={(example) => setNewKeywordInput(example)} />
+        </div>
       </div>
 
       {!isHydrated ? (
@@ -224,39 +238,43 @@ export function TopKeywordsSection({
 
                       <td data-label="키워드" className="py-2.5 pr-4">
                         {isEditing ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={editValue}
-                              onChange={(e) => setEditValue(e.target.value)}
-                              onKeyDown={(e) => handleEditKeyDown(e, item.keyword)}
-                              aria-label={`${item.displayLabel} 새 키워드 이름`}
-                              autoFocus
-                              className="min-w-36 flex-1 rounded-md border border-indigo-400 bg-white px-2.5 py-1 text-xs font-medium text-zinc-900 focus:border-indigo-600 focus:outline-none dark:border-indigo-400/70 dark:bg-zinc-950 dark:text-zinc-100"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void commitEditing(item.keyword)}
-                              disabled={!normalizeKeyword(editValue)}
-                              className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
-                            >
-                              <Check className="h-3 w-3" aria-hidden="true" />
-                              저장
-                            </button>
-                            <button
-                              type="button"
-                              onClick={cancelEditing}
-                              className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-                            >
-                              <X className="h-3 w-3" aria-hidden="true" />
-                              취소
-                            </button>
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onKeyDown={(e) => handleEditKeyDown(e, item.keyword)}
+                                aria-label={`${item.displayLabel} 새 키워드 이름`}
+                                autoFocus
+                                className="min-w-36 flex-1 rounded-md border border-indigo-400 bg-white px-2.5 py-1 text-xs font-medium text-zinc-900 focus:border-indigo-600 focus:outline-none dark:border-indigo-400/70 dark:bg-zinc-950 dark:text-zinc-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void commitEditing(item.keyword)}
+                                disabled={!canSaveEdit}
+                                className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+                              >
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                                저장
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelEditing}
+                                className="inline-flex items-center gap-1 rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                              >
+                                <X className="h-3 w-3" aria-hidden="true" />
+                                취소
+                              </button>
+                            </div>
+                            <KeywordExpressionPreview value={editValue} />
                           </div>
                         ) : (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                              {item.displayLabel}
-                            </span>
+                            <KeywordLabelBadge
+                              label={item.displayLabel}
+                              className="font-semibold text-zinc-900 dark:text-zinc-100"
+                            />
                             {isPinned && (
                               <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
                                 고정

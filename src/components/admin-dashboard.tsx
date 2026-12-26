@@ -67,6 +67,7 @@ export function AdminDashboard({
   const keywordScores = useNewsStore((s) => s.keywordScores);
   const negativeAffinities = useNewsStore((s) => s.negativeAffinities);
   const selectedLanguage = useNewsStore((s) => s.selectedLanguage);
+  const offlineArticlesById = useNewsStore((s) => s.offlineArticlesById);
   const toast = useNewsStore((s) => s.toast);
 
   const hydrate = useNewsStore((s) => s.hydrate);
@@ -86,6 +87,7 @@ export function AdminDashboard({
   const addExclusionRule = useNewsStore((s) => s.addExclusionRule);
   const deleteExclusionRule = useNewsStore((s) => s.deleteExclusionRule);
   const clearDismissedArticles = useNewsStore((s) => s.clearDismissedArticles);
+  const clearOfflineArticles = useNewsStore((s) => s.clearOfflineArticles);
   const setHalfLifeDays = useNewsStore((s) => s.setHalfLifeDays);
   const setColorTheme = useNewsStore((s) => s.setColorTheme);
   const setThemeMode = useNewsStore((s) => s.setThemeMode);
@@ -277,9 +279,11 @@ export function AdminDashboard({
           eventsCount={events.length}
           mutedRules={mutedRules}
           dismissedCount={dismissedArticleIds.length}
+          offlineSavedCount={Object.keys(offlineArticlesById).length}
           onChangeHalfLifeDays={setHalfLifeDays}
           onUnmuteKeyword={unmuteKeyword}
           onClearDismissedArticles={clearDismissedArticles}
+          onClearOfflineArticles={clearOfflineArticles}
           onResetHistory={resetHistory}
         />
       </main>

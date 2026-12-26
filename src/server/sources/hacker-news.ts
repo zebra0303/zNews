@@ -3,6 +3,7 @@ import { stripHtmlAndDecode } from '@/domain/keywords/normalizer';
 import type { Article } from '@/domain/types';
 import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
 import { enrichArticlesWithOpenGraph } from '@/server/og-enricher';
+import { getServerRepository } from '@/server/sqlite-repository';
 import { TtlCache } from '@/server/ttl-cache';
 import { fetchWithTimeout, safeIsoDate, truncateText } from '@/server/xml-parser';
 
@@ -110,7 +111,13 @@ export async function fetchHackerNewsArticles(bypassCache = false): Promise<Arti
     }
   }
 
-  const enriched = await enrichArticlesWithOpenGraph(articles);
+  let repo;
+  try {
+    repo = getServerRepository();
+  } catch {
+    repo = undefined;
+  }
+  const enriched = await enrichArticlesWithOpenGraph(articles, repo ? { repo } : undefined);
 
   if (enriched.length > 0 || targetIds.length === 0) {
     hnCache.set(cacheKey, enriched, HN_CACHE_TTL_MS);

@@ -4,6 +4,7 @@ import {
   stripHtmlAndDecode,
   stripPublisherSuffix,
 } from '@/domain/keywords/normalizer';
+import { isKeywordExpression } from '@/domain/keywords/query-expression';
 import type { Article, ArticleCategory, ArticleLanguage } from '@/domain/types';
 import { createArticleId, sanitizeHttpUrl } from '@/domain/url';
 import { isDuplicateOrLowValueSummary } from '@/server/article-summary';
@@ -144,7 +145,7 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
     });
 
     let keywords = extracted;
-    if (originTrimmed) {
+    if (originTrimmed && !isKeywordExpression(originTrimmed)) {
       const originNorm = normalizeKeyword(originTrimmed);
       const hasOrigin = extracted.some((kw) => normalizeKeyword(kw) === originNorm);
       if (!hasOrigin) {
@@ -186,16 +187,24 @@ export function parseGoogleNewsRssXml(xml: string, options: ParseGoogleNewsOptio
   return articles;
 }
 
+export interface FetchGoogleNewsSearchOptions {
+  originKeyword?: string;
+  limit?: number;
+}
+
 /**
  * Searches Google News RSS for a localized keyword with 5-minute TTL caching.
  */
 export async function fetchGoogleNewsSearch(
   query: string,
   lang: ArticleLanguage,
-  bypassCache = false
+  bypassCache = false,
+  options?: FetchGoogleNewsSearchOptions
 ): Promise<Article[]> {
   const trimmed = query.trim();
-  const cacheKey = `gn:search:${lang}:${trimmed.toLowerCase()}`;
+  const originKeyword = options?.originKeyword?.trim() || trimmed;
+  const limit = options?.limit ?? 10;
+  const cacheKey = `gn:search:${lang}:${trimmed.toLowerCase()}:${originKeyword.toLowerCase()}:${limit}`;
   if (!bypassCache) {
     const cached = googleNewsCache.get(cacheKey);
     if (cached) return cached;
@@ -214,8 +223,8 @@ export async function fetchGoogleNewsSearch(
   const articles = parseGoogleNewsRssXml(xml, {
     lang,
     category: 'personalized',
-    originKeyword: trimmed,
-    limit: 10,
+    originKeyword,
+    limit,
     sortByLatest: true,
   });
 

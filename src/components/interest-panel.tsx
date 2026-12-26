@@ -10,7 +10,12 @@ import {
   selectDynamicQuerySpecs,
 } from '@/domain/scoring/time-decay';
 import type { FeedLanguageFilter, KeywordRule, KeywordScore, UserSettings } from '@/domain/types';
-import { parseKeywordInputList } from '@/store/store-helpers';
+import { validateKeywordInputList } from '@/store/store-helpers';
+import {
+  KeywordExpressionPreview,
+  KeywordLabelBadge,
+  KeywordSyntaxHelp,
+} from './keyword-expression-preview';
 
 export interface InterestPanelProps {
   keywordScores: KeywordScore[];
@@ -76,10 +81,13 @@ export function InterestPanel({
   }, [keywordScores, settings.maxDynamicKeywords, selectedLanguage]);
 
   const normalizedFilter = activeKeywordFilter ? normalizeKeyword(activeKeywordFilter) : null;
+  const inputValidation = useMemo(() => validateKeywordInputList(manualInput), [manualInput]);
+  const canSubmitManual =
+    inputValidation.validItems.length > 0 && inputValidation.firstError === null;
 
   const submitManualKeywords = async () => {
-    const parts = parseKeywordInputList(manualInput);
-    if (parts.length === 0) return;
+    if (!canSubmitManual) return;
+    const parts = inputValidation.validItems;
 
     setManualInput('');
     for (const part of parts) {
@@ -116,7 +124,7 @@ export function InterestPanel({
           </span>
         </div>
 
-        <form onSubmit={handleManualSubmit} className="mb-4 flex gap-1.5">
+        <form onSubmit={handleManualSubmit} className="mb-1.5 flex gap-1.5">
           <label htmlFor={manualInputId} className="sr-only">
             관심 키워드 추가
           </label>
@@ -126,18 +134,24 @@ export function InterestPanel({
             value={manualInput}
             onChange={(e) => setManualInput(e.target.value)}
             onKeyDown={handleManualKeyDown}
-            placeholder="관심 키워드 추가 (예: 아이폰18, GPT-5)"
+            placeholder="키워드 또는 조건식 (예: (시안|서안)&중국 -채서안)"
             className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
           />
           <button
             type="submit"
-            disabled={manualInput.trim().length < 2}
+            disabled={!canSubmitManual}
             aria-label="키워드 추가"
             className="inline-flex shrink-0 items-center justify-center rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
           </button>
         </form>
+
+        <KeywordExpressionPreview value={manualInput} allowCommaList className="mb-2" />
+        <KeywordSyntaxHelp
+          onInsertExample={(example) => setManualInput(example)}
+          className="mb-3.5"
+        />
 
         {visibleKeywords.length === 0 ? (
           <div className="rounded-xl border border-dashed border-stone-200 bg-stone-50 px-3 py-5 text-center text-xs leading-relaxed text-stone-500 dark:border-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-400">
@@ -171,9 +185,10 @@ export function InterestPanel({
                       onClick={() => onSelectKeywordFilter(isFiltered ? null : item.displayLabel)}
                       className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                     >
-                      <span className="truncate text-xs font-semibold text-stone-900 hover:text-indigo-700 dark:text-zinc-100 dark:hover:text-indigo-300">
-                        {item.displayLabel}
-                      </span>
+                      <KeywordLabelBadge
+                        label={item.displayLabel}
+                        className="truncate text-xs font-semibold text-stone-900 hover:text-indigo-700 dark:text-zinc-100 dark:hover:text-indigo-300"
+                      />
                       {isPinned && (
                         <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
                           고정

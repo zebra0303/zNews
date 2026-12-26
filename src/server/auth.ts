@@ -8,6 +8,7 @@ export const SLIDING_SESSION_REFRESH_MS = 60 * 1000; // Re-issue cookie at most 
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const RATE_LIMIT_MAX_FAILURES = 10;
+const MAX_RATE_LIMIT_KEYS = 1_000;
 
 interface RateLimitEntry {
   count: number;
@@ -216,6 +217,19 @@ export function isLoginRateLimited(key: string, nowMs: number = Date.now()): boo
 export function recordLoginFailure(key: string, nowMs: number = Date.now()): void {
   const entry = loginFailuresByKey.get(key);
   if (!entry || nowMs - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
+    if (loginFailuresByKey.size >= MAX_RATE_LIMIT_KEYS) {
+      for (const [k, v] of loginFailuresByKey.entries()) {
+        if (nowMs - v.windowStart >= RATE_LIMIT_WINDOW_MS) {
+          loginFailuresByKey.delete(k);
+        }
+      }
+      if (loginFailuresByKey.size >= MAX_RATE_LIMIT_KEYS) {
+        const oldestKey = loginFailuresByKey.keys().next().value;
+        if (oldestKey !== undefined) {
+          loginFailuresByKey.delete(oldestKey);
+        }
+      }
+    }
     loginFailuresByKey.set(key, { count: 1, windowStart: nowMs });
     return;
   }

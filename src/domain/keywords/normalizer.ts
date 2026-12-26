@@ -1,3 +1,5 @@
+import { normalizeKeywordOrExpression } from './query-expression';
+
 const KOREAN_SUFFIXES = [
   '에서는',
   '으로는',
@@ -169,11 +171,5 @@ export function stripKoreanSuffix(token: string): string {
 }
 
 export function normalizeKeyword(raw: string): string {
-  const collapsed = raw
-    .trim()
-    .replace(/[’']s$/i, '')
-    .replace(/\s+/g, ' ');
-  // Merge Korean word + short model/version token: "아이폰 18" -> "아이폰18", "갤럭시 S26" -> "갤럭시s26"
-  const mergedKoreanModel = collapsed.replace(/([가-힣]+)\s+([A-Za-z]?\d+[A-Za-z]?)\b/g, '$1$2');
-  return mergedKoreanModel.toLowerCase();
+  return normalizeKeywordOrExpression(raw);
 }

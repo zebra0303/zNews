@@ -47,6 +47,30 @@ fi
 echo "Using JAVA_HOME=${JAVA_HOME:-$(which java)}"
 echo "Using ANDROID_HOME=$ANDROID_HOME"
 
+NAS_SHARE_MOUNT="/Volumes/Media"
+NAS_APK_DIR="${NAS_APK_DIR:-$NAS_SHARE_MOUNT/Utils/zNews}"
+
+copy_apk_to_nas() {
+  local src_apk="$1"
+  local dest_name="${2:-$(basename "$src_apk")}"
+
+  if [[ ! -d "$NAS_SHARE_MOUNT" ]]; then
+    echo "Notice: NAS volume not mounted at $NAS_SHARE_MOUNT (smb://iptimenas/Media). Skipping copy."
+    return 0
+  fi
+
+  mkdir -p "$NAS_APK_DIR"
+  local dest_path="$NAS_APK_DIR/$dest_name"
+  local tmp_path="$NAS_APK_DIR/.${dest_name}.tmp.$$"
+  if cp -X "$src_apk" "$tmp_path" && mv -f "$tmp_path" "$dest_path"; then
+    echo "Copied APK to NAS: $dest_path (smb://iptimenas/Media/Utils/zNews/$dest_name)"
+    ls -lh "$dest_path"
+  else
+    rm -f "$tmp_path" 2>/dev/null || true
+    echo "Warning: Failed to copy APK to $dest_path" >&2
+  fi
+}
+
 case "$MODE" in
   debug)
     ./gradlew testDebugUnitTest assembleDebug
@@ -54,6 +78,7 @@ case "$MODE" in
     echo ""
     echo "Built Debug APK: $APK_PATH"
     ls -lh "$APK_PATH"
+    copy_apk_to_nas "$APK_PATH" "app-debug.apk"
     ;;
   release)
     ./gradlew testDebugUnitTest assembleRelease
@@ -61,6 +86,9 @@ case "$MODE" in
     echo ""
     echo "Built Release APK artifacts in: $APK_DIR"
     ls -lh "$APK_DIR"/*.apk
+    for apk in "$APK_DIR"/*.apk; do
+      [[ -f "$apk" ]] && copy_apk_to_nas "$apk"
+    done
     ;;
   *)
     echo "Usage: ./build-apk.sh [debug|release]" >&2

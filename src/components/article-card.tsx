@@ -2,16 +2,20 @@
 
 import {
   Ban,
+  BookOpen,
   Bookmark,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   FilterX,
   Heart,
+  Loader2,
   Sparkles,
 } from 'lucide-react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import { isKeywordExpression } from '@/domain/keywords/query-expression';
 import type { ArticleCategory, RankedArticle } from '@/domain/types';
 import { sanitizeHttpUrl } from '@/domain/url';
 import type { QuickExclusionInput } from '@/store/use-news-store';
@@ -21,12 +25,17 @@ export interface ArticleCardProps {
   isLiked: boolean;
   isBookmarked: boolean;
   isRead: boolean;
+  isOfflineSaved?: boolean;
+  isSavingOffline?: boolean;
+  isOnline?: boolean;
   isHydrated: boolean;
   onArticleClick: (article: RankedArticle) => void;
   onToggleLike: (article: RankedArticle) => void;
   onToggleBookmark: (article: RankedArticle) => void;
   onDismissArticle: (article: RankedArticle, quickExclusion?: QuickExclusionInput) => void;
   onKeywordClick: (keyword: string) => void;
+  onSaveOffline?: (article: RankedArticle) => void;
+  onOpenOfflineReader?: (article: RankedArticle) => void;
 }
 
 const CATEGORY_META: Record<ArticleCategory, { label: string; className: string }> = {
@@ -79,6 +88,7 @@ function collectUniqueKeywords(article: RankedArticle): string[] {
 
   for (const raw of candidates) {
     const trimmed = raw.trim();
+    if (isKeywordExpression(trimmed)) continue;
     const norm = normalizeKeyword(trimmed);
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
@@ -86,6 +96,26 @@ function collectUniqueKeywords(article: RankedArticle): string[] {
   }
 
   return unique;
+}
+
+function collectMatchedExpressions(article: RankedArticle): string[] {
+  const candidates = [
+    ...(article.originKeyword ? [article.originKeyword] : []),
+    ...article.matchedKeywords,
+  ];
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const raw of candidates) {
+    const trimmed = raw.trim();
+    if (!isKeywordExpression(trimmed)) continue;
+    const norm = normalizeKeyword(trimmed);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    result.push(trimmed);
+  }
+
+  return result;
 }
 
 function isRedundantSummary(summary: string | undefined, title: string): boolean {
@@ -102,18 +132,24 @@ export function ArticleCard({
   isLiked,
   isBookmarked,
   isRead,
+  isOfflineSaved = false,
+  isSavingOffline = false,
+  isOnline = true,
   isHydrated,
   onArticleClick,
   onToggleLike,
   onToggleBookmark,
   onDismissArticle,
   onKeywordClick,
+  onSaveOffline,
+  onOpenOfflineReader,
 }: ArticleCardProps) {
   const targetSelectId = useId();
   const phraseInputId = useId();
 
   const keywordOptions = useMemo(() => collectUniqueKeywords(article), [article]);
-  const defaultTargetKeyword = keywordOptions[0] ?? '';
+  const matchedExpressions = useMemo(() => collectMatchedExpressions(article), [article]);
+  const defaultTargetKeyword = keywordOptions[0] ?? matchedExpressions[0] ?? '';
 
   const [isExcludeOpen, setIsExcludeOpen] = useState(false);
   const [targetKeyword, setTargetKeyword] = useState(defaultTargetKeyword);
@@ -208,10 +244,29 @@ export function ArticleCard({
           {article.language === 'ko' ? 'KO' : 'EN'}
         </span>
 
-        {article.originKeyword && (
+        {article.originKeyword && !isKeywordExpression(article.originKeyword) && (
           <span className="inline-flex items-center gap-0.5 rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
             <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
             {article.originKeyword}
+          </span>
+        )}
+
+        {matchedExpressions.map((expr) => (
+          <button
+            key={normalizeKeyword(expr)}
+            type="button"
+            onClick={() => onKeywordClick(expr)}
+            className="inline-flex max-w-[220px] items-center gap-0.5 truncate rounded-md bg-violet-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 transition-colors hover:bg-violet-500/20 dark:bg-violet-400/20 dark:text-violet-200 dark:hover:bg-violet-400/30"
+          >
+            <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{expr}</span>
+          </button>
+        ))}
+
+        {isOfflineSaved && (
+          <span className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-400/20 dark:text-sky-300">
+            <BookOpen className="h-2.5 w-2.5" aria-hidden="true" />
+            오프라인
           </span>
         )}
 
@@ -243,7 +298,15 @@ export function ArticleCard({
                 href={safeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => onArticleClick(article)}
+                onClick={(event) => {
+                  if (!isOnline && onOpenOfflineReader) {
+                    event.preventDefault();
+                    onArticleClick(article);
+                    onOpenOfflineReader(article);
+                    return;
+                  }
+                  onArticleClick(article);
+                }}
                 className="inline transition-colors hover:text-indigo-600 dark:hover:text-indigo-300"
               >
                 <span>{article.title}</span>
@@ -270,7 +333,15 @@ export function ArticleCard({
               href={safeUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => onArticleClick(article)}
+              onClick={(event) => {
+                if (!isOnline && onOpenOfflineReader) {
+                  event.preventDefault();
+                  onArticleClick(article);
+                  onOpenOfflineReader(article);
+                  return;
+                }
+                onArticleClick(article);
+              }}
               tabIndex={-1}
               aria-hidden="true"
               className="block shrink-0 overflow-hidden rounded-lg bg-zinc-100 ring-1 ring-inset ring-black/5 dark:bg-zinc-800 dark:ring-white/10"
@@ -351,6 +422,39 @@ export function ArticleCard({
           <span>관심 없음</span>
           <span className="hidden tabular-nums text-[10px] opacity-70 sm:inline">-1.5</span>
         </button>
+
+        {onOpenOfflineReader && onSaveOffline && (
+          <button
+            type="button"
+            disabled={!isOfflineSaved && (isSavingOffline || !isOnline)}
+            onClick={() => {
+              if (isOfflineSaved) {
+                onOpenOfflineReader(article);
+              } else {
+                onSaveOffline(article);
+              }
+            }}
+            title={
+              isOfflineSaved
+                ? '저장된 본문 오프라인 리더로 읽기'
+                : '오프라인에서 읽을 수 있도록 본문 저장'
+            }
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-xs ${
+              isOfflineSaved
+                ? 'bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 dark:bg-sky-400/20 dark:text-sky-200 dark:hover:bg-sky-400/30'
+                : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+            }`}
+          >
+            {isSavingOffline ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : isOfflineSaved ? (
+              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{isOfflineSaved ? '리더' : '저장'}</span>
+          </button>
+        )}
 
         <button
           type="button"

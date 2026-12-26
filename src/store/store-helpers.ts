@@ -1,5 +1,10 @@
 import { extractKeywords } from '@/domain/keywords/extractor';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
+import {
+  isKeywordExpression,
+  matchesKeywordExpression,
+  parseKeywordExpression,
+} from '@/domain/keywords/query-expression';
 import { calculateKeywordAffinities } from '@/domain/scoring/time-decay';
 import type {
   Article,
@@ -33,13 +38,39 @@ export interface ArticleEnrichPatch {
 }
 
 /**
- * Splits a comma/newline-separated keyword string into valid trimmed keywords (>= 2 normalized chars).
+ * Splits a comma/newline-separated keyword string into valid trimmed keywords or boolean expressions.
  */
 export function parseKeywordInputList(raw: string): string[] {
   return raw
     .split(/[,\n，]+/)
     .map((item) => item.trim())
-    .filter((item) => normalizeKeyword(item).length >= 2);
+    .filter((item) => parseKeywordExpression(item).valid);
+}
+
+/**
+ * Validates a comma/newline-separated keyword input, returning valid items and the first error if any.
+ */
+export function validateKeywordInputList(raw: string): {
+  validItems: string[];
+  firstError: string | null;
+} {
+  const parts = raw
+    .split(/[,\n，]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const validItems: string[] = [];
+  let firstError: string | null = null;
+
+  for (const part of parts) {
+    const parsed = parseKeywordExpression(part);
+    if (parsed.valid) {
+      validItems.push(part);
+    } else if (!firstError) {
+      firstError = parsed.error ?? '유효한 키워드를 입력해 주세요.';
+    }
+  }
+
+  return { validItems, firstError };
 }
 
 export function isClientEnrichableArticle(article: Article): boolean {
@@ -119,11 +150,34 @@ export function computeAffinityState(
   };
 }
 
-export function resolveArticleKeywords(article: Article): string[] {
-  if (article.keywords.length > 0) {
-    return [...article.keywords];
+export function resolveArticleKeywords(
+  article: Article,
+  activeKeywordScores?: KeywordScore[]
+): string[] {
+  const base =
+    article.keywords.length > 0
+      ? [...article.keywords]
+      : extractKeywords({ title: article.title, summary: article.summary });
+
+  if (!activeKeywordScores || activeKeywordScores.length === 0) {
+    return base;
   }
-  return extractKeywords({ title: article.title, summary: article.summary });
+
+  const seen = new Set(base.map((k) => normalizeKeyword(k)));
+  const matchedExpressions: string[] = [];
+  for (const item of activeKeywordScores) {
+    if (item.status === 'muted') continue;
+    const label = item.displayLabel.trim() || item.keyword;
+    if (!isKeywordExpression(label)) continue;
+    const norm = normalizeKeyword(label);
+    if (!norm || seen.has(norm)) continue;
+    if (matchesKeywordExpression(article, label)) {
+      seen.add(norm);
+      matchedExpressions.push(label);
+    }
+  }
+
+  return matchedExpressions.length > 0 ? [...base, ...matchedExpressions] : base;
 }
 
 export function buildExclusionRule(
@@ -185,6 +239,10 @@ export function matchesLanguage(article: Article, language: FeedLanguageFilter):
 
 export function matchesKeywordFilter(article: RankedArticle, filter: string | null): boolean {
   if (!filter) return true;
+  const parsedFilter = parseKeywordExpression(filter);
+  if (parsedFilter.isExpression && parsedFilter.valid) {
+    return matchesKeywordExpression(article, parsedFilter);
+  }
   const normFilter = normalizeKeyword(filter);
   if (!normFilter) return true;
   if (article.matchedKeywords.some((kw) => normalizeKeyword(kw) === normFilter)) {
@@ -197,9 +255,19 @@ export function matchesKeywordFilter(article: RankedArticle, filter: string | nu
 }
 
 export function matchesSearchQuery(article: Article, rawQuery: string): boolean {
-  const query = rawQuery.trim().toLowerCase();
+  const query = rawQuery.trim();
   if (!query) return true;
-  const tokens = query.split(/\s+/).filter(Boolean);
+
+  const parsed = parseKeywordExpression(query);
+  if (parsed.isExpression && parsed.valid) {
+    return matchesKeywordExpression(article, parsed, { includeMetadata: true });
+  }
+
+  const lower = query.toLowerCase();
+  const tokens = lower
+    .split(/[\s|&+()"]+/)
+    .map((t) => t.replace(/^-+/, ''))
+    .filter(Boolean);
   if (tokens.length === 0) return true;
 
   const haystack = [

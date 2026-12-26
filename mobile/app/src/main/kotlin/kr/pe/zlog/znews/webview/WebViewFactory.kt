@@ -11,6 +11,7 @@ import android.os.Message
 import androidx.core.net.toUri
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ServiceWorkerController
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -20,6 +21,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicInteger
+import kr.pe.zlog.znews.network.NetworkMonitor
 import kr.pe.zlog.znews.routing.ArticleRoute
 import kr.pe.zlog.znews.routing.UrlRouter
 import kr.pe.zlog.znews.routing.ZNewsRoute
@@ -40,9 +42,27 @@ object WebViewFactory {
   private const val TRANSIENT_POPUP_TIMEOUT_MS = 5_000L
   private const val EARLY_COSMETIC_PROGRESS = 35
 
+  fun configureServiceWorkerSupport(isOnline: Boolean) {
+    try {
+      ServiceWorkerController.getInstance().serviceWorkerWebSettings.apply {
+        allowContentAccess = false
+        allowFileAccess = false
+        cacheMode = NetworkMonitor.resolveWebViewCacheMode(isOnline)
+      }
+    } catch (_: Exception) {
+      // Ignore on devices with restricted or missing WebView ServiceWorker implementation.
+    }
+  }
+
+  fun applyOfflineCacheMode(webView: WebView?, isOnline: Boolean) {
+    webView?.settings?.cacheMode = NetworkMonitor.resolveWebViewCacheMode(isOnline)
+    configureServiceWorkerSupport(isOnline)
+  }
+
   fun createZNewsWebView(
     context: Context,
     initialUrl: String = UrlRouter.ZNEWS_HOME_URL,
+    isOnline: () -> Boolean = { true },
     onStateChanged: (WebViewPageState) -> Unit,
     onOpenArticle: (String) -> Unit,
     onRenderProcessGone: () -> Unit = {},
@@ -52,6 +72,7 @@ object WebViewFactory {
       webView = webView,
       enableThirdPartyCookies = false,
       allowMixedContent = false,
+      isOnline = isOnline(),
     )
 
     attachCommonClients(
@@ -60,6 +81,7 @@ object WebViewFactory {
       initialState = WebViewPageState(url = initialUrl),
       fallbackErrorMessage = "네트워크 연결을 확인해 주세요.",
       onStateChanged = onStateChanged,
+      isOnline = isOnline,
       onOverrideUrl = { targetUrl -> handleZNewsNavigation(context, targetUrl, onOpenArticle) },
       onPopupUrl = { popupUrl, _ ->
         when (UrlRouter.routeFromZNews(popupUrl)) {
@@ -79,6 +101,7 @@ object WebViewFactory {
   fun createArticleWebView(
     context: Context,
     initialTextZoom: Int = 100,
+    isOnline: () -> Boolean = { true },
     onStateChanged: (WebViewPageState) -> Unit,
     isAdBlockEnabled: () -> Boolean = { true },
     onRenderProcessGone: () -> Unit = {},
@@ -88,6 +111,7 @@ object WebViewFactory {
       webView = webView,
       enableThirdPartyCookies = true,
       allowMixedContent = true,
+      isOnline = isOnline(),
     )
     webView.settings.textZoom = initialTextZoom
 
@@ -97,6 +121,7 @@ object WebViewFactory {
       initialState = WebViewPageState(),
       fallbackErrorMessage = "기사를 불러올 수 없습니다.",
       onStateChanged = onStateChanged,
+      isOnline = isOnline,
       isAdBlockEnabled = isAdBlockEnabled,
       blockUnsolicitedPopups = true,
       onOverrideUrl = { targetUrl ->
@@ -132,6 +157,7 @@ object WebViewFactory {
     initialState: WebViewPageState,
     fallbackErrorMessage: String,
     onStateChanged: (WebViewPageState) -> Unit,
+    isOnline: () -> Boolean = { true },
     isAdBlockEnabled: () -> Boolean = { false },
     blockUnsolicitedPopups: Boolean = false,
     onOverrideUrl: (String) -> Boolean,
@@ -233,11 +259,15 @@ object WebViewFactory {
         if (WebViewErrorMapper.shouldIgnoreError(errorCode, description)) {
           return
         }
-        val friendlyMessage = WebViewErrorMapper.mapErrorMessage(
-          errorCode = errorCode,
-          description = description,
-          fallbackMessage = fallbackErrorMessage,
-        )
+        val friendlyMessage = if (!isOnline()) {
+          "오프라인 상태이며 저장된 페이지가 없습니다. 온라인에서 한 번 접속하거나 zNews 오프라인 저장함을 이용해 주세요."
+        } else {
+          WebViewErrorMapper.mapErrorMessage(
+            errorCode = errorCode,
+            description = description,
+            fallbackMessage = fallbackErrorMessage,
+          )
+        }
         publish {
           it.copy(
             isLoading = false,
@@ -379,10 +409,12 @@ object WebViewFactory {
     webView: WebView,
     enableThirdPartyCookies: Boolean,
     allowMixedContent: Boolean,
+    isOnline: Boolean,
   ) {
     webView.settings.apply {
       javaScriptEnabled = true
       domStorageEnabled = true
+      cacheMode = NetworkMonitor.resolveWebViewCacheMode(isOnline)
       setSupportMultipleWindows(true)
       javaScriptCanOpenWindowsAutomatically = true
       loadWithOverviewMode = true
