@@ -2,6 +2,7 @@ package kr.pe.zlog.znews.ui
 
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import kr.pe.zlog.znews.prefs.AppPreferences
 import kr.pe.zlog.znews.routing.AppTab
 import kr.pe.zlog.znews.routing.BackAction
@@ -54,6 +56,7 @@ import kr.pe.zlog.znews.ui.components.ErrorOverlay
 import kr.pe.zlog.znews.webview.WebViewPageState
 
 private const val DOUBLE_BACK_EXIT_WINDOW_MS = 2_000L
+private const val ZNEWS_RETURN_SCROLL_TOP_GUARD_MS = 350L
 
 @Composable
 fun ZNewsMobileApp(
@@ -76,6 +79,7 @@ fun ZNewsMobileApp(
   val context = LocalContext.current
   var isImmersiveArticle by remember { mutableStateOf(false) }
   var lastBackPressAt by remember { mutableLongStateOf(0L) }
+  var lastSwitchedToZNewsAt by remember { mutableLongStateOf(0L) }
 
   val showBottomDock = !(currentTab == AppTab.ARTICLE_VIEWER && isImmersiveArticle && hasOpenedArticle)
 
@@ -141,9 +145,112 @@ fun ZNewsMobileApp(
     modifier = Modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    topBar = {
-      if (currentTab == AppTab.ARTICLE_VIEWER) {
-        Column {
+    bottomBar = {
+      AnimatedVisibility(
+        visible = showBottomDock,
+        enter = slideInVertically(initialOffsetY = { it }),
+        exit = slideOutVertically(targetOffsetY = { it }),
+      ) {
+        CompactBottomDock(
+          currentTab = currentTab,
+          hasOpenedArticle = hasOpenedArticle,
+          onSelectZNews = {
+            if (currentTab == AppTab.ZNEWS) {
+              val now = SystemClock.elapsedRealtime()
+              if (now - lastSwitchedToZNewsAt >= ZNEWS_RETURN_SCROLL_TOP_GUARD_MS) {
+                zNewsWebView.evaluateJavascript(
+                  "window.scrollTo({ top: 0, behavior: 'smooth' });",
+                  null,
+                )
+              }
+            } else {
+              lastSwitchedToZNewsAt = SystemClock.elapsedRealtime()
+              isImmersiveArticle = false
+              onSelectTab(AppTab.ZNEWS)
+            }
+          },
+          onSelectArticle = {
+            if (currentTab == AppTab.ARTICLE_VIEWER) {
+              articleWebView.evaluateJavascript(
+                "window.scrollTo({ top: 0, behavior: 'smooth' });",
+                null,
+              )
+            } else {
+              onSelectTab(AppTab.ARTICLE_VIEWER)
+            }
+          },
+        )
+      }
+    },
+  ) { innerPadding ->
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(innerPadding)
+        .consumeWindowInsets(innerPadding)
+        .imePadding(),
+    ) {
+      // Persistent WebView 1: zNews feed & /admin.
+      // Keep View.INVISIBLE (never View.GONE) and keep ArticleTopBar outside Scaffold.topBar
+      // so zNewsWebView never collapses to 0x0 or changes viewport height across tab switches.
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .zIndex(if (currentTab == AppTab.ZNEWS) 1f else 0f)
+          .windowInsetsPadding(WindowInsets.statusBars),
+      ) {
+        key(zNewsWebView) {
+          AndroidView(
+            factory = { zNewsWebView },
+            update = { view ->
+              val isVisible = currentTab == AppTab.ZNEWS
+              val targetVisibility = if (isVisible) View.VISIBLE else View.INVISIBLE
+              if (view.visibility != targetVisibility) {
+                view.visibility = targetVisibility
+              }
+              val targetFocusability = if (isVisible) {
+                ViewGroup.FOCUS_AFTER_DESCENDANTS
+              } else {
+                ViewGroup.FOCUS_BLOCK_DESCENDANTS
+              }
+              if (view.descendantFocusability != targetFocusability) {
+                view.descendantFocusability = targetFocusability
+              }
+              if (!isVisible && view.hasFocus()) {
+                view.clearFocus()
+              }
+            },
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
+
+        if (currentTab == AppTab.ZNEWS && zNewsState.isLoading && zNewsState.progress in 1..99) {
+          LinearProgressIndicator(
+            progress = { zNewsState.progress / 100f },
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(2.dp)
+              .align(Alignment.TopCenter),
+          )
+        }
+
+        if (currentTab == AppTab.ZNEWS && zNewsState.errorMessage != null) {
+          ErrorOverlay(
+            title = "zNews에 연결할 수 없습니다",
+            message = zNewsState.errorMessage,
+            onRetry = onRetryZNews,
+          )
+        }
+      }
+
+      // Persistent WebView 2: External news article reader with its own top bar so
+      // toggling ArticleTopBar/immersive/offline banner never resizes zNewsWebView.
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .zIndex(if (currentTab == AppTab.ARTICLE_VIEWER) 1f else 0f),
+      ) {
+        if (currentTab == AppTab.ARTICLE_VIEWER) {
           ArticleTopBar(
             state = articleState,
             textZoom = articleTextZoom,
@@ -175,109 +282,50 @@ fun ZNewsMobileApp(
             }
           }
         }
-      }
-    },
-    bottomBar = {
-      AnimatedVisibility(
-        visible = showBottomDock,
-        enter = slideInVertically(initialOffsetY = { it }),
-        exit = slideOutVertically(targetOffsetY = { it }),
-      ) {
-        CompactBottomDock(
-          currentTab = currentTab,
-          hasOpenedArticle = hasOpenedArticle,
-          onSelectZNews = {
-            if (currentTab == AppTab.ZNEWS) {
-              zNewsWebView.evaluateJavascript(
-                "window.scrollTo({ top: 0, behavior: 'smooth' });",
-                null,
-              )
-            } else {
-              isImmersiveArticle = false
-              onSelectTab(AppTab.ZNEWS)
-            }
-          },
-          onSelectArticle = {
-            if (currentTab == AppTab.ARTICLE_VIEWER) {
-              articleWebView.evaluateJavascript(
-                "window.scrollTo({ top: 0, behavior: 'smooth' });",
-                null,
-              )
-            } else {
-              onSelectTab(AppTab.ARTICLE_VIEWER)
-            }
-          },
-        )
-      }
-    },
-  ) { innerPadding ->
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding)
-        .consumeWindowInsets(innerPadding)
-        .imePadding(),
-    ) {
-      // Persistent WebView 1: zNews feed & /admin
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .windowInsetsPadding(WindowInsets.statusBars),
-      ) {
-        key(zNewsWebView) {
-          AndroidView(
-            factory = { zNewsWebView },
-            update = { view ->
-              view.visibility = if (currentTab == AppTab.ZNEWS) View.VISIBLE else View.GONE
-            },
-            modifier = Modifier.fillMaxSize(),
-          )
-        }
 
-        if (currentTab == AppTab.ZNEWS && zNewsState.isLoading && zNewsState.progress in 1..99) {
-          LinearProgressIndicator(
-            progress = { zNewsState.progress / 100f },
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(2.dp)
-              .align(Alignment.TopCenter),
-          )
-        }
-
-        if (currentTab == AppTab.ZNEWS && zNewsState.errorMessage != null) {
-          ErrorOverlay(
-            title = "zNews에 연결할 수 없습니다",
-            message = zNewsState.errorMessage,
-            onRetry = onRetryZNews,
-          )
-        }
-      }
-
-      // Persistent WebView 2: External news article reader
-      Box(modifier = Modifier.fillMaxSize()) {
-        key(articleWebView) {
-          AndroidView(
-            factory = { articleWebView },
-            update = { view ->
-              view.visibility =
-                if (currentTab == AppTab.ARTICLE_VIEWER && hasOpenedArticle) {
-                  View.VISIBLE
-                } else {
-                  View.GONE
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+        ) {
+          key(articleWebView) {
+            AndroidView(
+              factory = { articleWebView },
+              update = { view ->
+                val isVisible = currentTab == AppTab.ARTICLE_VIEWER && hasOpenedArticle
+                val targetVisibility = when {
+                  isVisible -> View.VISIBLE
+                  hasOpenedArticle -> View.INVISIBLE
+                  else -> View.GONE
                 }
-            },
-            modifier = Modifier.fillMaxSize(),
-          )
-        }
+                if (view.visibility != targetVisibility) {
+                  view.visibility = targetVisibility
+                }
+                val targetFocusability = if (isVisible) {
+                  ViewGroup.FOCUS_AFTER_DESCENDANTS
+                } else {
+                  ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                }
+                if (view.descendantFocusability != targetFocusability) {
+                  view.descendantFocusability = targetFocusability
+                }
+                if (!isVisible && view.hasFocus()) {
+                  view.clearFocus()
+                }
+              },
+              modifier = Modifier.fillMaxSize(),
+            )
+          }
 
-        if (currentTab == AppTab.ARTICLE_VIEWER && !hasOpenedArticle) {
-          EmptyArticleState(onGoToZNews = { onSelectTab(AppTab.ZNEWS) })
-        } else if (currentTab == AppTab.ARTICLE_VIEWER && articleState.errorMessage != null) {
-          ErrorOverlay(
-            title = "기사를 불러올 수 없습니다",
-            message = articleState.errorMessage,
-            onRetry = onRetryArticle,
-          )
+          if (currentTab == AppTab.ARTICLE_VIEWER && !hasOpenedArticle) {
+            EmptyArticleState(onGoToZNews = { onSelectTab(AppTab.ZNEWS) })
+          } else if (currentTab == AppTab.ARTICLE_VIEWER && articleState.errorMessage != null) {
+            ErrorOverlay(
+              title = "기사를 불러올 수 없습니다",
+              message = articleState.errorMessage,
+              onRetry = onRetryArticle,
+            )
+          }
         }
       }
     }

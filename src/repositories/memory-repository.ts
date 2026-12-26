@@ -44,11 +44,25 @@ export class MemoryRepository implements NewsRepository {
     }));
   }
 
-  async addEvent(event: InteractionEvent): Promise<void> {
+  async addEvent(event: InteractionEvent): Promise<boolean> {
+    const isSinglePerArticleType =
+      (event.type === 'click' && !event.articleId.startsWith('compacted:')) ||
+      event.type === 'like' ||
+      event.type === 'bookmark';
+
+    if (isSinglePerArticleType) {
+      for (const existing of this.events.values()) {
+        if (existing.articleId === event.articleId && existing.type === event.type) {
+          return false;
+        }
+      }
+    }
+
     this.events.set(event.id, {
       ...event,
       keywords: [...event.keywords],
     });
+    return true;
   }
 
   async updateEventKeywords(eventId: string, keywords: string[]): Promise<void> {

@@ -26,7 +26,11 @@ export interface NewsStateSnapshot {
 
 export interface NewsRepository {
   getEvents(): Promise<InteractionEvent[]>;
-  addEvent(event: InteractionEvent): Promise<void>;
+  /**
+   * Persists an interaction event.
+   * Returns `false` if skipped as a duplicate (e.g. clicking an already-read article).
+   */
+  addEvent(event: InteractionEvent): Promise<boolean | void>;
   updateEventKeywords?(eventId: string, keywords: string[]): Promise<void>;
   removeEventsByArticleAndType(articleId: string, type: InteractionType): Promise<void>;
   clearEvents(): Promise<void>;

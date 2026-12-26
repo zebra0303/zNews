@@ -164,16 +164,21 @@ describe('useNewsStore', () => {
     ).toEqual(['def-general']);
     store.getState().setSelectedLanguage('all');
 
-    // Duplicate click within 60 seconds should be ignored
+    // Re-clicking an already-read article must never add duplicate score (even after 60s or days)
     const eventCountBefore = store.getState().events.length;
+    const scoreBefore =
+      store.getState().keywordScores.find((k) => k.keyword === '아이폰18')?.score ?? 0;
+
     currentNow += 59_999;
     await store.getState().recordArticleClick(defaultArticles[1]);
     expect(store.getState().events.length).toBe(eventCountBefore);
 
-    // Click at exactly 60 seconds later should be recorded
-    currentNow += 1;
+    currentNow += 60 * 60_000;
     await store.getState().recordArticleClick(defaultArticles[1]);
-    expect(store.getState().events.length).toBe(eventCountBefore + 1);
+    expect(store.getState().events.length).toBe(eventCountBefore);
+    expect(
+      store.getState().keywordScores.find((k) => k.keyword === '아이폰18')?.score ?? 0
+    ).toBeCloseTo(scoreBefore, 5);
   });
 
   it('completes onboarding, seeds keywords, persists flag, fetches searches, and populates feed', async () => {
@@ -1026,5 +1031,54 @@ describe('useNewsStore', () => {
     expect(byKey.get('제미나이')?.score).toBeCloseTo(1.0, 5);
     // Unfiltered plain "구글" must NOT be boosted or created!
     expect(byKey.has('구글')).toBe(false);
+  });
+
+  it('never double-scores an already-read article after reload or from a stale second browser', async () => {
+    const sharedRepo = new MemoryRepository();
+    const article = makeArticle({
+      id: 'read-once-art',
+      title: '양자컴퓨터 신기술 발표',
+      keywords: ['양자컴퓨터'],
+    });
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([article]));
+      }
+      return jsonResponse(makeSearchResponse(url.searchParams.get('q') ?? '', 'ko', []));
+    });
+
+    // Simulate two browsers opened before either clicks the article
+    const browserA = createNewsStore({ repository: sharedRepo, fetcher, now: () => BASE_NOW });
+    const browserB = createNewsStore({
+      repository: sharedRepo,
+      fetcher,
+      now: () => BASE_NOW + 120_000,
+    });
+    await Promise.all([browserA.getState().hydrate(), browserB.getState().hydrate()]);
+
+    // Browser A reads the article -> +1.0 recorded once
+    await browserA.getState().recordArticleClick(article);
+    expect((await sharedRepo.getEvents()).filter((e) => e.type === 'click')).toHaveLength(1);
+    expect(
+      browserA.getState().keywordScores.find((k) => k.keyword === '양자컴퓨터')?.score
+    ).toBeCloseTo(1.0, 5);
+
+    // Stale Browser B (has not refreshed yet) clicks the same article -> server/repo rejects duplicate
+    await browserB.getState().recordArticleClick(article);
+    expect((await sharedRepo.getEvents()).filter((e) => e.type === 'click')).toHaveLength(1);
+    expect(browserB.getState().isArticleRead(article.id)).toBe(true);
+
+    // Reloading into Browser C (hydrated from sharedRepo) and re-clicking also adds zero score
+    const browserC = createNewsStore({
+      repository: sharedRepo,
+      fetcher,
+      now: () => BASE_NOW + 300_000,
+    });
+    await browserC.getState().hydrate();
+    expect(browserC.getState().isArticleRead(article.id)).toBe(true);
+    await browserC.getState().recordArticleClick(article);
+    expect((await sharedRepo.getEvents()).filter((e) => e.type === 'click')).toHaveLength(1);
+    expect(browserC.getState().events).toHaveLength(1);
   });
 });

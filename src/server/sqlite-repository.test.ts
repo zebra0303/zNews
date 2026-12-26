@@ -244,6 +244,106 @@ describe('SqliteNewsRepository', () => {
     repo2.close();
   });
 
+  it('prevents duplicate click/like/bookmark events per article even across devices and after compaction', async () => {
+    const repo = createTempRepo();
+    const NOW = Date.UTC(2036, 11, 20, 12, 0, 0);
+    const day120Ago = NOW - 120 * MS_PER_DAY;
+
+    // First click succeeds; second click with a new event ID is rejected as duplicate
+    expect(
+      await repo.addEvent({
+        id: 'click-1',
+        articleId: 'art-once',
+        keywords: ['양자컴퓨터'],
+        weight: 1.0,
+        type: 'click',
+        timestamp: day120Ago,
+      })
+    ).toBe(true);
+    expect(
+      await repo.addEvent({
+        id: 'click-2-other-browser',
+        articleId: 'art-once',
+        keywords: ['양자컴퓨터'],
+        weight: 1.0,
+        type: 'click',
+        timestamp: day120Ago + 300_000,
+      })
+    ).toBe(false);
+    expect((await repo.getEvents()).filter((e) => e.type === 'click')).toHaveLength(1);
+
+    // Even after 90-day compaction turns the click row into a daily bucket,
+    // read_articles still blocks re-scoring the same article
+    repo.runMaintenance(NOW);
+    expect(
+      await repo.addEvent({
+        id: 'click-3-after-compaction',
+        articleId: 'art-once',
+        keywords: ['양자컴퓨터'],
+        weight: 1.0,
+        type: 'click',
+        timestamp: NOW,
+      })
+    ).toBe(false);
+
+    // Duplicate like is rejected, but re-liking after removal succeeds
+    expect(
+      await repo.addEvent({
+        id: 'like-1',
+        articleId: 'art-once',
+        keywords: ['양자컴퓨터'],
+        weight: 2.5,
+        type: 'like',
+        timestamp: NOW,
+      })
+    ).toBe(true);
+    expect(
+      await repo.addEvent({
+        id: 'like-2-dup',
+        articleId: 'art-once',
+        keywords: ['양자컴퓨터'],
+        weight: 2.5,
+        type: 'like',
+        timestamp: NOW + 1000,
+      })
+    ).toBe(false);
+    await repo.removeEventsByArticleAndType('art-once', 'like');
+    expect(
+      await repo.addEvent({
+        id: 'like-3-relike',
+        articleId: 'art-once',
+        keywords: ['양자컴퓨터'],
+        weight: 2.5,
+        type: 'like',
+        timestamp: NOW + 2000,
+      })
+    ).toBe(true);
+
+    // Multiple manual_boost events for the same keyword remain allowed
+    expect(
+      await repo.addEvent({
+        id: 'boost-1',
+        articleId: 'manual:양자컴퓨터',
+        keywords: ['양자컴퓨터'],
+        weight: 3.0,
+        type: 'manual_boost',
+        timestamp: NOW,
+      })
+    ).toBe(true);
+    expect(
+      await repo.addEvent({
+        id: 'boost-2',
+        articleId: 'manual:양자컴퓨터',
+        keywords: ['양자컴퓨터'],
+        weight: 3.0,
+        type: 'manual_boost',
+        timestamp: NOW + 1000,
+      })
+    ).toBe(true);
+
+    repo.close();
+  });
+
   it('prunes expired article_meta (>30d) and article_reader_cache (>14d) and handles chunked batch lookups (>200 IDs)', () => {
     const repo = createTempRepo();
     const NOW = Date.UTC(2036, 11, 20, 12, 0, 0);

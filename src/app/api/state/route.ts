@@ -76,8 +76,8 @@ export async function handleStatePost(
       ) {
         return NextResponse.json({ error: 'Invalid event payload.' }, { status: 400 });
       }
-      await repo.addEvent(ev);
-      return NextResponse.json({ ok: true });
+      const inserted = await repo.addEvent(ev);
+      return NextResponse.json({ ok: true, duplicate: inserted === false });
     }
 
     case 'updateEventKeywords': {

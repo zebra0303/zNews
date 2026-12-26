@@ -34,7 +34,7 @@ export class HttpNewsRepository implements NewsRepository {
     return (await res.json()) as NewsStateSnapshot;
   }
 
-  private async postMutation(payload: Record<string, unknown>): Promise<void> {
+  private async postMutation(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     const res = await this.fetcher(this.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -46,14 +46,16 @@ export class HttpNewsRepository implements NewsRepository {
     if (!res.ok) {
       throw new Error(`State mutation failed (HTTP ${res.status})`);
     }
+    return (await res.json().catch(() => ({}))) as Record<string, unknown>;
   }
 
   async getEvents(): Promise<InteractionEvent[]> {
     return (await this.getStateSnapshot()).events;
   }
 
-  async addEvent(event: InteractionEvent): Promise<void> {
-    await this.postMutation({ action: 'addEvent', event });
+  async addEvent(event: InteractionEvent): Promise<boolean> {
+    const body = await this.postMutation({ action: 'addEvent', event });
+    return body.duplicate !== true;
   }
 
   async updateEventKeywords(eventId: string, keywords: string[]): Promise<void> {

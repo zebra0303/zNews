@@ -47,14 +47,27 @@ describe('HttpNewsRepository + /api/state end-to-end cross-device sync', () => {
     const desktopRepo = new HttpNewsRepository('/api/state', mockFetch);
 
     // Phone records a click, adds a conditional exclusion rule, and saves a bookmark
-    await phoneRepo.addEvent({
-      id: 'phone-click-1',
-      articleId: sampleArticle.id,
-      keywords: ['양자컴퓨터'],
-      weight: 1.0,
-      type: 'click',
-      timestamp: 1_797_750_000_000,
-    });
+    expect(
+      await phoneRepo.addEvent({
+        id: 'phone-click-1',
+        articleId: sampleArticle.id,
+        keywords: ['양자컴퓨터'],
+        weight: 1.0,
+        type: 'click',
+        timestamp: 1_797_750_000_000,
+      })
+    ).toBe(true);
+    // Desktop clicking the exact same already-read article is rejected as a duplicate
+    expect(
+      await desktopRepo.addEvent({
+        id: 'desktop-click-dup',
+        articleId: sampleArticle.id,
+        keywords: ['양자컴퓨터'],
+        weight: 1.0,
+        type: 'click',
+        timestamp: 1_797_750_090_000,
+      })
+    ).toBe(false);
     await phoneRepo.addExclusionRule({
       id: 'ex-stock',
       targetKeyword: '양자컴퓨터',

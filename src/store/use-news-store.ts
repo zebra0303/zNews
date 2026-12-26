@@ -60,7 +60,6 @@ import {
 
 export type { QuickExclusionInput };
 
-const CLICK_DEDUP_WINDOW_MS = 60_000;
 const DYNAMIC_CLIENT_TTL_MS = 5 * 60 * 1000;
 const MAX_DYNAMIC_CONCURRENCY = 4;
 const MAX_ONBOARDING_KEYWORDS = 10;
@@ -1205,37 +1204,48 @@ export function createNewsStore(deps: StoreDeps = {}) {
         if (get().authEnabled && !get().isAuthenticated) {
           return;
         }
-        const recordedEvent = await enqueueMutation(async () => {
+        const clickResult = await enqueueMutation(async () => {
           const timestamp = now();
-          const hasRecentClick = get().events.some(
-            (event) =>
-              event.type === 'click' &&
-              event.articleId === article.id &&
-              timestamp - event.timestamp >= 0 &&
-              timestamp - event.timestamp < CLICK_DEDUP_WINDOW_MS
-          );
-          if (hasRecentClick) {
-            return null;
+          const currentState = get();
+          const alreadyRead =
+            currentState.readArticleIds.includes(article.id) ||
+            currentState.events.some(
+              (event) => event.type === 'click' && event.articleId === article.id
+            );
+          if (alreadyRead) {
+            return { event: null as InteractionEvent | null, serverDuplicate: false };
           }
 
           const event: InteractionEvent = {
             id: createId('ev', timestamp),
             articleId: article.id,
-            keywords: resolveArticleKeywords(article, get().keywordScores),
+            keywords: resolveArticleKeywords(article, currentState.keywordScores),
             weight: EVENT_WEIGHTS.click,
             type: 'click',
             timestamp,
           };
 
           const repo = await getRepo();
+          let added: boolean | void;
           try {
-            await repo.addEvent(event);
+            added = await repo.addEvent(event);
           } catch (err) {
             if (err instanceof AuthRequiredError) {
               set({ authEnabled: true, isAuthenticated: false, authResolved: true });
-              return null;
+              return { event: null, serverDuplicate: false };
             }
             throw err;
+          }
+
+          if (added === false) {
+            // Another browser/device already read this article on the server.
+            set((state) => ({
+              readArticleIds: state.readArticleIds.includes(article.id)
+                ? state.readArticleIds
+                : [article.id, ...state.readArticleIds],
+            }));
+            persistOfflineStateSnapshot();
+            return { event: null, serverDuplicate: true };
           }
 
           set((state) => {
@@ -1249,11 +1259,17 @@ export function createNewsStore(deps: StoreDeps = {}) {
               ...computeAffinityState(events, state.rules, state.settings, timestamp),
             };
           });
-          return event;
+          persistOfflineStateSnapshot();
+          return { event, serverDuplicate: false };
         });
 
-        if (recordedEvent) {
-          refineEventKeywordsInBackground(article, recordedEvent);
+        if (clickResult.serverDuplicate) {
+          void get().syncFromServer();
+          return;
+        }
+
+        if (clickResult.event) {
+          refineEventKeywordsInBackground(article, clickResult.event);
           await get().syncDynamicFeeds(false);
         }
       },
@@ -1286,7 +1302,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
                 };
               });
               notify('좋아요를 취소했습니다.', 'info');
-              return null;
+              return { event: null as InteractionEvent | null, serverDuplicate: false };
             }
 
             const event: InteractionEvent = {
@@ -1297,7 +1313,10 @@ export function createNewsStore(deps: StoreDeps = {}) {
               type: 'like',
               timestamp,
             };
-            await repo.addEvent(event);
+            const added = await repo.addEvent(event);
+            if (added === false) {
+              return { event: null, serverDuplicate: true };
+            }
 
             set((state) => {
               const events = [...state.events, event];
@@ -1307,13 +1326,18 @@ export function createNewsStore(deps: StoreDeps = {}) {
               };
             });
             notify('좋아요가 반영되었습니다.', 'success');
-            return event;
+            return { event, serverDuplicate: false };
           },
           () => get().toggleLike(article)
         );
 
-        if (result) {
-          refineEventKeywordsInBackground(article, result);
+        if (result?.serverDuplicate) {
+          void get().syncFromServer();
+          return;
+        }
+
+        if (result?.event) {
+          refineEventKeywordsInBackground(article, result.event);
           if (hasRealOfflineStorage) {
             void get().saveArticleOffline(article, { silent: true });
           }
@@ -1354,7 +1378,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
                 };
               });
               notify('북마크에서 제거했습니다.', 'info');
-              return null;
+              return { event: null as InteractionEvent | null, serverDuplicate: false };
             }
 
             const bookmark: BookmarkedArticle = {
@@ -1374,7 +1398,21 @@ export function createNewsStore(deps: StoreDeps = {}) {
               timestamp,
             };
 
-            await Promise.all([repo.saveBookmark(bookmark), repo.addEvent(event)]);
+            const [, added] = await Promise.all([
+              repo.saveBookmark(bookmark),
+              repo.addEvent(event),
+            ]);
+
+            if (added === false) {
+              set((state) => ({
+                bookmarks: [
+                  bookmark,
+                  ...state.bookmarks.filter((item) => item.articleId !== article.id),
+                ].sort((a, b) => b.bookmarkedAt - a.bookmarkedAt),
+              }));
+              persistOfflineStateSnapshot();
+              return { event: null, serverDuplicate: true };
+            }
 
             set((state) => {
               const bookmarks = [
@@ -1390,13 +1428,18 @@ export function createNewsStore(deps: StoreDeps = {}) {
             });
             notify('북마크에 저장했습니다.', 'success');
             persistOfflineStateSnapshot();
-            return event;
+            return { event, serverDuplicate: false };
           },
           () => get().toggleBookmark(article)
         );
 
-        if (result) {
-          refineEventKeywordsInBackground(article, result);
+        if (result?.serverDuplicate) {
+          void get().syncFromServer();
+          return;
+        }
+
+        if (result?.event) {
+          refineEventKeywordsInBackground(article, result.event);
           if (hasRealOfflineStorage) {
             void get().saveArticleOffline(article, { silent: true });
           }
@@ -1428,7 +1471,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
                   timestamp,
                 };
 
-            const writes: Promise<void>[] = [repo.addDismissedArticleId(article.id)];
+            const writes: Promise<unknown>[] = [repo.addDismissedArticleId(article.id)];
             if (rule) {
               writes.push(repo.addExclusionRule(rule));
             }

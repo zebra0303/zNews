@@ -18,6 +18,7 @@ import kr.pe.zlog.znews.routing.AppTab
 import kr.pe.zlog.znews.routing.UrlRouter
 import kr.pe.zlog.znews.ui.ZNewsMobileApp
 import kr.pe.zlog.znews.ui.theme.ZNewsTheme
+import kr.pe.zlog.znews.webview.ScrollPositionTracker
 import kr.pe.zlog.znews.webview.WebViewFactory
 import kr.pe.zlog.znews.webview.WebViewPageState
 
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
 
   private lateinit var preferences: AppPreferences
   private lateinit var networkMonitor: NetworkMonitor
+  private val zNewsScrollTracker = ScrollPositionTracker()
 
   private var zNewsWebView by mutableStateOf<WebView?>(null)
   private var articleWebView by mutableStateOf<WebView?>(null)
@@ -83,7 +85,7 @@ class MainActivity : ComponentActivity() {
             adBlockEnabled = adBlockEnabled,
             articleTextZoom = articleTextZoom,
             isOnline = isOnline,
-            onSelectTab = { tab -> currentTab = tab },
+            onSelectTab = { tab -> selectTab(tab) },
             onToggleAdBlock = {
               val next = !adBlockEnabled
               adBlockEnabled = next
@@ -126,6 +128,7 @@ class MainActivity : ComponentActivity() {
       isOnline = { isOnline },
       onStateChanged = { nextState -> zNewsState = nextState },
       onOpenArticle = { articleUrl ->
+        captureZNewsScrollPosition()
         hasOpenedArticle = true
         articleState = WebViewPageState(
           url = articleUrl,
@@ -154,8 +157,46 @@ class MainActivity : ComponentActivity() {
     )
   }
 
+  private fun selectTab(nextTab: AppTab) {
+    if (nextTab == currentTab) return
+    if (currentTab == AppTab.ZNEWS && nextTab == AppTab.ARTICLE_VIEWER) {
+      captureZNewsScrollPosition()
+    }
+    currentTab = nextTab
+    if (nextTab == AppTab.ZNEWS) {
+      restoreZNewsScrollPosition()
+    }
+  }
+
+  private fun captureZNewsScrollPosition() {
+    val webView = zNewsWebView ?: return
+    val generation = zNewsScrollTracker.capture(webView.scrollY)
+    webView.evaluateJavascript(ScrollPositionTracker.CAPTURE_AND_BLUR_JS) { rawResult ->
+      zNewsScrollTracker.recordJsScrollY(generation, rawResult)
+    }
+  }
+
+  private fun restoreZNewsScrollPosition() {
+    val webView = zNewsWebView ?: return
+    if (!zNewsScrollTracker.hasSavedPosition()) return
+    val nativeFallbackY = zNewsScrollTracker.savedNativeScrollY()
+    val restoreJs = zNewsScrollTracker.buildRestoreJs()
+
+    webView.post {
+      if (currentTab != AppTab.ZNEWS) return@post
+      if (nativeFallbackY != null) {
+        webView.scrollTo(webView.scrollX, nativeFallbackY)
+      }
+      val js = zNewsScrollTracker.buildRestoreJs() ?: restoreJs
+      if (js != null) {
+        webView.evaluateJavascript(js, null)
+      }
+    }
+  }
+
   private fun recreateZNewsWebView() {
     if (isFinishing || isDestroyed) return
+    zNewsScrollTracker.clear()
     val targetUrl = zNewsState.url.ifBlank { UrlRouter.ZNEWS_HOME_URL }
     destroyWebViewSafely(zNewsWebView)
     zNewsWebView = buildZNewsWebView(targetUrl)

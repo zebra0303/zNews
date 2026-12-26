@@ -64,6 +64,29 @@ describe('keyword normalizer', () => {
     expect(stripKoreanSuffix('수학의')).toBe('수학');
     expect(stripKoreanSuffix('과학')).toBe('과학');
     expect(stripKoreanSuffix('이로')).toBe('이로');
+    expect(stripKoreanSuffix('구글은')).toBe('구글');
+    expect(stripKoreanSuffix('한국이')).toBe('한국');
+    expect(stripKoreanSuffix('서울로')).toBe('서울');
+    expect(stripKoreanSuffix('부산으로')).toBe('부산');
+  });
+
+  it('uses single-pass phonology and lexical protection to keep Korean proper nouns intact', () => {
+    expect(stripKoreanSuffix('김정은')).toBe('김정은');
+    expect(stripKoreanSuffix('김정은이')).toBe('김정은');
+    expect(stripKoreanSuffix('김정은은')).toBe('김정은');
+    expect(stripKoreanSuffix('김정은의')).toBe('김정은');
+    expect(stripKoreanSuffix('비전프로')).toBe('비전프로');
+    expect(stripKoreanSuffix('비전프로를')).toBe('비전프로');
+    expect(stripKoreanSuffix('한반도')).toBe('한반도');
+    expect(stripKoreanSuffix('한반도의')).toBe('한반도');
+    expect(stripKoreanSuffix('고속도로')).toBe('고속도로');
+    expect(stripKoreanSuffix('고속도로에서')).toBe('고속도로');
+    expect(stripKoreanSuffix('고속도로도')).toBe('고속도로');
+    expect(stripKoreanSuffix('이승만이')).toBe('이승만');
+    expect(stripKoreanSuffix('경기도')).toBe('경기도');
+    expect(stripKoreanSuffix('우크라이나')).toBe('우크라이나');
+    expect(stripKoreanSuffix('민주주의')).toBe('민주주의');
+    expect(stripKoreanSuffix('정상회의')).toBe('정상회의');
   });
 });
 
@@ -200,5 +223,62 @@ describe('extractKeywords', () => {
     expect(normalized).not.toContain('온몸');
     expect(normalized).not.toContain('영상');
     expect(normalized).not.toContain('내가');
+  });
+
+  it('preserves Korean full names (김정은) and resolves kinship bare given names (주애 -> 김주애)', () => {
+    const kws = extractKeywords({
+      title: '김정은, 삼지연 스키휴양지 준공식 참석···주애 활강 모습 또 공개',
+      summary:
+        '김정은 북한 국무위원장이 백두산 인근 삼지연시에 조성된 스키문화휴양지 준공식에 참석해 관광 인프라 확충 성과를 부각했다. 북한 매체들은 김 위원장의 딸 주애가 스키를 타고 슬로프를 활강하는 모습을 담은 단독사진도 재차 공개했다.26일 북한 노동당 기관지',
+      maxKeywords: 6,
+    });
+    const normalized = kws.map(normalizeKeyword);
+    expect(normalized).toContain('김정은');
+    expect(normalized).toContain('김주애');
+    expect(normalized).not.toContain('김정');
+    expect(normalized).not.toContain('주애');
+    expect(normalized).not.toContain('참석');
+
+    // Headline-only fallback without summary still resolves 김정은 + 주애 -> 김주애
+    const headlineOnly = extractKeywords({
+      title: '김정은, 삼지연 스키휴양지 준공식 참석···주애 활강 모습 또 공개',
+      maxKeywords: 6,
+    }).map(normalizeKeyword);
+    expect(headlineOnly).toContain('김정은');
+    expect(headlineOnly).toContain('김주애');
+    expect(headlineOnly).not.toContain('김정');
+    expect(headlineOnly).not.toContain('주애');
+  });
+
+  it('dynamically protects unknown 3-syllable Korean person names and resolves general kinship names safely', () => {
+    const unknownNames = extractKeywords({
+      title: '박하은 교수, 양자암호 신기술 발표… 최도만, 공동 연구 성과',
+      summary: '박하은 교수팀과 최도만이 참여한 연구진은 차세대 양자암호 프로토콜을 공개했다.',
+      maxKeywords: 8,
+    }).map(normalizeKeyword);
+    expect(unknownNames).toContain('박하은');
+    expect(unknownNames).toContain('최도만');
+    expect(unknownNames).not.toContain('박하');
+    expect(unknownNames).not.toContain('최도');
+
+    // General blood-line kinship resolves surname ("이 회장의 아들 재용이" -> "이재용")
+    const kinship = extractKeywords({
+      title: '재용 반도체 공장 방문',
+      summary: '이 회장의 아들 재용이 평택 반도체 공장을 점검했다.',
+      maxKeywords: 6,
+    }).map(normalizeKeyword);
+    expect(kinship).toContain('이재용');
+    expect(kinship).not.toContain('재용');
+
+    // Spouse and non-name nouns after 딸/아들 must NOT be turned into bogus full names
+    const safeNegatives = extractKeywords({
+      title: '설주 동행 행사 참석… 딸 특혜·아들 결혼 루머 해명',
+      summary:
+        '김 위원장의 부인 설주가 행사에 동행했다. 박 의원의 딸 특혜 의혹과 이 회장의 아들 결혼 소식은 사실무근이다.',
+      maxKeywords: 8,
+    }).map(normalizeKeyword);
+    expect(safeNegatives).not.toContain('김설주');
+    expect(safeNegatives).not.toContain('박특혜');
+    expect(safeNegatives).not.toContain('이결혼');
   });
 });

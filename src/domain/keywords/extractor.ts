@@ -31,6 +31,120 @@ interface TextSpan {
   end: number;
 }
 
+interface ArticleKoreanContext {
+  protectedNames: Set<string>;
+  aliasMap: Map<string, string>;
+}
+
+const KOREAN_SURNAME_CLASS =
+  '[김이박최정강조윤장임한오서신권황안송전홍류유고문양손배백허남심노하곽성차주우구라민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용]';
+
+const KOREAN_PERSON_TITLE_GROUP =
+  '(?:국무위원장|위원장|대통령|전\\s*대통령|부통령|총리|부총리|장관|차관|의원|대표|공동대표|원내대표|회장|부회장|사장|부사장|전무|상무|이사장|이사|감독|코치|선수|배우|가수|교수|박사|변호사|검사|판사|시장|도지사|지사|구청장|군수|총재|원장|청장|비서실장|실장|국장|과장|특사|대사|대변인|총장|사령관|작가|앵커|관장|아나운서|기자|씨)';
+
+const KOREAN_PERSON_ROLE_REGEX = new RegExp(
+  `(?<![가-힣])(${KOREAN_SURNAME_CLASS}[가-힣]{2})\\s+(?:(?:북한|한국|미국|중국|일본|러시아|전|현|신임)\\s+)?${KOREAN_PERSON_TITLE_GROUP}(?=$|[\\s,.;:!?()[\\]"'·…“”‘’은는이가을를의에로와과도만서])`,
+  'g'
+);
+
+// Matches blood-line kinship mentions where Korean journalism omits the relative's surname
+// (e.g., "김 위원장의 딸 주애가", "이 회장의 아들 재용이").
+// Intentionally excludes spouse terms (부인/아내/남편) since Korean spouses keep separate surnames.
+const KOREAN_KINSHIP_ALIAS_REGEX = new RegExp(
+  `(?<![가-힣])(${KOREAN_SURNAME_CLASS})(?:[가-힣]{1,2}(?:\\s+(?:(?:북한|한국|미국|중국|일본|전|현)\\s+)?${KOREAN_PERSON_TITLE_GROUP})?|\\s+(?:(?:북한|한국|미국|중국|일본|전|현)\\s+)?${KOREAN_PERSON_TITLE_GROUP})(?:의)?\\s+(?:외동딸|막내딸|막내아들|장남|차남|장녀|차녀|딸|아들|여동생|남동생|동생|형|오빠|누나|언니|손자|손녀)\\s+([가-힣]{2,4})(?=$|[\\s,.;:!?()[\\]"'·…“”‘’])`,
+  'g'
+);
+
+const KOREAN_FOUR_PLUS_HANGUL_REGEX = /[가-힣]{4,}/g;
+const KOREAN_THREE_CHAR_HANGUL_REGEX = /(?<![가-힣])[가-힣]{3}(?![가-힣])/g;
+const KOREAN_SINGLE_PARTICLE_ENDINGS = new Set([
+  '은',
+  '는',
+  '이',
+  '가',
+  '을',
+  '를',
+  '의',
+  '에',
+  '로',
+  '와',
+  '과',
+  '도',
+  '만',
+  '서',
+]);
+
+// Common 2-syllable nouns that can follow "딸/아들/동생" without being a personal given name.
+const NON_GIVEN_NAME_NOUNS = new Set([
+  '결혼',
+  '출산',
+  '입대',
+  '응원',
+  '사망',
+  '별세',
+  '체포',
+  '구속',
+  '기소',
+  '사고',
+  '사건',
+  '이름',
+  '나이',
+  '학력',
+  '특혜',
+  '의혹',
+  '채용',
+  '취업',
+  '진학',
+  '입학',
+  '졸업',
+  '유학',
+  '부부',
+  '자녀',
+  '가족',
+  '일가',
+  '부친',
+  '모친',
+  '부모',
+  '형제',
+  '자매',
+  '남매',
+  '모녀',
+  '부녀',
+  '부자',
+  '모자',
+  '둘째',
+  '셋째',
+  '막내',
+  '하나',
+  '활동',
+  '행보',
+  '소식',
+  '근황',
+  '발언',
+  '출연',
+  '데뷔',
+  '복귀',
+  '은퇴',
+  '모습',
+  '사진',
+  '영상',
+  '문제',
+  '논란',
+  '관련',
+  '등장',
+  '공개',
+]);
+
+// Headline-only fallback for well-known public family pairs when summary is absent.
+const CONTEXTUAL_PERSON_ALIASES: ReadonlyArray<{
+  anchor: string;
+  alias: string;
+  fullName: string;
+}> = [
+  { anchor: '김정은', alias: '주애', fullName: '김주애' },
+  { anchor: '김정은', alias: '여정', fullName: '김여정' },
+];
+
 const SPECIAL_TECH_TOKEN_REGEX =
   /\b(?:[A-Za-z]{1,2}\+\+|[A-Za-z]#|[A-Za-z][A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+|[A-Za-z]+-\d+(?:\.\d+)*[A-Za-z]?)(?=$|[\s,.;:!?()[\]"'가-힣])/g;
 
@@ -123,10 +237,88 @@ function isWithinSpans(start: number, end: number, spans: TextSpan[]): boolean {
   return spans.some((span) => start >= span.start && end <= span.end);
 }
 
+function buildArticleKoreanContext(rawFullText: string): ArticleKoreanContext {
+  const protectedNames = new Set<string>();
+  const aliasMap = new Map<string, string>();
+  const fullText = stripHeadlineTags(stripHtmlAndDecode(rawFullText));
+  if (!containsHangul(fullText)) {
+    return { protectedNames, aliasMap };
+  }
+
+  // 1. Protect 3-syllable Korean personal names immediately followed by a role/title
+  //    (e.g., "김정은 북한 국무위원장", "박하은 교수") so final syllables like 은/이/서/만/도 aren't stripped.
+  for (const match of fullText.matchAll(KOREAN_PERSON_ROLE_REGEX)) {
+    const name = match[1];
+    if (name && !KOREAN_STOPWORDS.has(name) && !isNoiseKoreanToken(name)) {
+      protectedNames.add(name);
+    }
+  }
+
+  // 2. Self-evidence within the same article:
+  //    (a) If a 3-char token appears bare ("최도만") AND also with a 1-char particle ("최도만이"),
+  //        protect the 3-char stem so 2-char stacked suffix rules ("만이") won't slice it to "최도".
+  //    (b) If a 4+ Hangul token strips via single-pass particle removal to a 3+ syllable stem
+  //        (e.g., "박하은이" -> "박하은"), protect that stem for bare occurrences elsewhere.
+  const bareThreeCharTokens = new Set<string>();
+  for (const match of fullText.matchAll(KOREAN_THREE_CHAR_HANGUL_REGEX)) {
+    const token = match[0];
+    if (!KOREAN_STOPWORDS.has(token) && !isNoiseKoreanToken(token)) {
+      bareThreeCharTokens.add(token);
+    }
+  }
+
+  for (const match of fullText.matchAll(KOREAN_FOUR_PLUS_HANGUL_REGEX)) {
+    const token = match[0];
+    if (isNoiseKoreanToken(token)) continue;
+    if (token.length === 4) {
+      const lastChar = token[3];
+      const stem3 = token.slice(0, 3);
+      if (KOREAN_SINGLE_PARTICLE_ENDINGS.has(lastChar) && bareThreeCharTokens.has(stem3)) {
+        protectedNames.add(stem3);
+        continue;
+      }
+    }
+    const stem = stripKoreanSuffix(token, protectedNames);
+    if (stem !== token && stem.length >= 3 && !isNoiseKoreanToken(stem)) {
+      protectedNames.add(stem);
+    }
+  }
+
+  // 3. Resolve blood-line kinship bare given names back to full names with surname
+  //    (e.g., "김 위원장의 딸 주애가" -> "주애" => "김주애").
+  for (const match of fullText.matchAll(KOREAN_KINSHIP_ALIAS_REGEX)) {
+    const surname = match[1];
+    const rawGiven = match[2];
+    if (!surname || !rawGiven || isNoiseKoreanToken(rawGiven)) continue;
+    const strippedGiven = stripKoreanSuffix(rawGiven);
+    if (
+      strippedGiven.length === 2 &&
+      !KOREAN_STOPWORDS.has(strippedGiven) &&
+      !NON_GIVEN_NAME_NOUNS.has(strippedGiven) &&
+      !isNoiseKoreanToken(strippedGiven)
+    ) {
+      const fullName = `${surname}${strippedGiven}`;
+      aliasMap.set(strippedGiven, fullName);
+      protectedNames.add(fullName);
+    }
+  }
+
+  // 4. Headline-only fallback for well-known public family pairs when no kinship clause is present.
+  for (const entry of CONTEXTUAL_PERSON_ALIASES) {
+    if (fullText.includes(entry.anchor) && !aliasMap.has(entry.alias)) {
+      aliasMap.set(entry.alias, entry.fullName);
+      protectedNames.add(entry.fullName);
+    }
+  }
+
+  return { protectedNames, aliasMap };
+}
+
 function collectFromSegment(
   rawText: string,
   baseWeight: number,
-  map: Map<string, WeightedCandidate>
+  map: Map<string, WeightedCandidate>,
+  context: ArticleKoreanContext
 ): void {
   const text = stripHeadlineTags(stripHtmlAndDecode(rawText));
   if (!text) return;
@@ -168,7 +360,7 @@ function collectFromSegment(
 
   // 1b. Korean entity + English acronym compound ("구글 TPU", "삼성 HBM4")
   for (const match of text.matchAll(KOREAN_ENGLISH_COMPOUND_REGEX)) {
-    const koWord = stripKoreanSuffix(match[1]);
+    const koWord = stripKoreanSuffix(match[1], context.protectedNames);
     const enWord = match[2];
     const koNorm = normalizeKeyword(koWord);
     const enNorm = normalizeKeyword(enWord);
@@ -184,7 +376,7 @@ function collectFromSegment(
 
   // 1c. Korean noun + tech head noun compound ("구조 로봇", "탐사 드론", "고체 배터리")
   for (const match of text.matchAll(KOREAN_TECH_HEAD_COMPOUND_REGEX)) {
-    const modifier = stripKoreanSuffix(match[1]);
+    const modifier = stripKoreanSuffix(match[1], context.protectedNames);
     const head = match[2];
     const modNorm = normalizeKeyword(modifier);
     const headNorm = normalizeKeyword(head);
@@ -256,14 +448,15 @@ function collectFromSegment(
       if (isNoiseKoreanToken(raw)) {
         continue;
       }
-      const stripped = stripKoreanSuffix(raw);
-      const normalized = normalizeKeyword(stripped);
-      if (isValidSingleToken(stripped, normalized)) {
+      const stripped = stripKoreanSuffix(raw, context.protectedNames);
+      const resolved = context.aliasMap.get(stripped) ?? stripped;
+      const normalized = normalizeKeyword(resolved);
+      if (isValidSingleToken(resolved, normalized)) {
         const isPriority = DOMAIN_PRIORITY_TERMS.has(normalized);
         const tokenWeight = inDialogueQuote && !isPriority ? baseWeight * 0.35 : baseWeight;
         // Only grant model-number bonus when letters/Hangul precede digits (e.g. "아이폰18", "트레이니엄2")
-        const isModelLike = /[가-힣A-Za-z]+\d+[A-Za-z]?$/.test(stripped);
-        addCandidate(map, stripped, tokenWeight + (isModelLike ? 0.5 : 0), isModelLike);
+        const isModelLike = /[가-힣A-Za-z]+\d+[A-Za-z]?$/.test(resolved);
+        addCandidate(map, resolved, tokenWeight + (isModelLike ? 0.5 : 0), isModelLike);
       }
       continue;
     }
@@ -286,10 +479,13 @@ export function extractKeywords(input: {
   const maxKeywords = input.maxKeywords ?? 6;
   const { cleanTitle } = stripPublisherSuffix(input.title);
   const candidates = new Map<string, WeightedCandidate>();
+  const context = buildArticleKoreanContext(
+    input.summary ? `${cleanTitle}\n${input.summary}` : cleanTitle
+  );
 
-  collectFromSegment(cleanTitle, 2.0, candidates);
+  collectFromSegment(cleanTitle, 2.0, candidates, context);
   if (input.summary) {
-    collectFromSegment(input.summary, 1.0, candidates);
+    collectFromSegment(input.summary, 1.0, candidates, context);
   }
 
   // Demote unigrams covered by a higher/equal-weight compound or bigram

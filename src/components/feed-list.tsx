@@ -174,7 +174,10 @@ export function FeedList({
     : [];
 
   return (
-    <section aria-label="뉴스 피드" className="min-w-0 space-y-2.5 sm:space-y-3">
+    <section
+      aria-label="뉴스 피드"
+      className="min-w-0 space-y-2.5 sm:space-y-3 [overflow-anchor:none]"
+    >
       {onSearchQueryChange && (
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
@@ -386,7 +389,7 @@ export function FeedList({
           </div>
         </div>
       ) : (
-        <div className="space-y-2.5 sm:space-y-3">
+        <div className="space-y-2.5 sm:space-y-3 [overflow-anchor:none]">
           {displayedArticles.map((article) => (
             <ArticleCard
               key={article.id}

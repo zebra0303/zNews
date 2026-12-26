@@ -444,8 +444,35 @@ export class SqliteNewsRepository implements NewsRepository {
     return rows.map(rowToEvent);
   }
 
-  async addEvent(event: InteractionEvent): Promise<void> {
-    this.runInTransaction(() => {
+  async addEvent(event: InteractionEvent): Promise<boolean> {
+    const inserted = this.runInTransaction(() => {
+      if (event.type === 'click' && !event.articleId.startsWith('compacted:')) {
+        const alreadyRead =
+          this.db
+            .prepare('SELECT 1 FROM read_articles WHERE article_id = ? LIMIT 1')
+            .get(event.articleId) !== undefined ||
+          this.db
+            .prepare(
+              `SELECT 1 FROM interaction_events
+               WHERE article_id = ? AND type = 'click' LIMIT 1`
+            )
+            .get(event.articleId) !== undefined;
+        if (alreadyRead) {
+          return false;
+        }
+      } else if (event.type === 'like' || event.type === 'bookmark') {
+        const alreadyRecorded =
+          this.db
+            .prepare(
+              `SELECT 1 FROM interaction_events
+               WHERE article_id = ? AND type = ? LIMIT 1`
+            )
+            .get(event.articleId, event.type) !== undefined;
+        if (alreadyRecorded) {
+          return false;
+        }
+      }
+
       this.db
         .prepare(
           `INSERT INTO interaction_events (id, article_id, keywords_json, weight, type, timestamp, compacted)
@@ -475,8 +502,13 @@ export class SqliteNewsRepository implements NewsRepository {
           )
           .run(event.articleId, event.timestamp);
       }
+
+      return true;
     });
-    this.maybeScheduleMaintenance();
+    if (inserted) {
+      this.maybeScheduleMaintenance();
+    }
+    return inserted;
   }
 
   async removeEventsByArticleAndType(articleId: string, type: InteractionType): Promise<void> {

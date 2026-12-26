@@ -127,11 +127,35 @@ export class IndexedDBRepository implements NewsRepository {
     );
   }
 
-  async addEvent(event: InteractionEvent): Promise<void> {
+  async addEvent(event: InteractionEvent): Promise<boolean> {
     const db = await this.openDb();
     const tx = db.transaction(STORE_EVENTS, 'readwrite');
-    tx.objectStore(STORE_EVENTS).put(event);
+    const store = tx.objectStore(STORE_EVENTS);
+
+    const isSinglePerArticleType =
+      (event.type === 'click' && !event.articleId.startsWith('compacted:')) ||
+      event.type === 'like' ||
+      event.type === 'bookmark';
+
+    if (!isSinglePerArticleType) {
+      store.put(event);
+      await transactionDone(tx);
+      return true;
+    }
+
+    let inserted = false;
+    const req = store.getAll() as IDBRequest<InteractionEvent[]>;
+    req.onsuccess = () => {
+      const duplicate = req.result.some(
+        (existing) => existing.articleId === event.articleId && existing.type === event.type
+      );
+      if (!duplicate) {
+        store.put(event);
+        inserted = true;
+      }
+    };
     await transactionDone(tx);
+    return inserted;
   }
 
   async updateEventKeywords(eventId: string, keywords: string[]): Promise<void> {
