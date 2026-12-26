@@ -150,6 +150,56 @@ export function computeAffinityState(
   };
 }
 
+/**
+ * Merges plain article keywords with matched boolean expressions while suppressing
+ * plain keywords already covered by any matched expression's terms
+ * (e.g., clicking an article matched by "구글 -매수 -매도 -주식" boosts that expression
+ * and distinct topics like "구글 딥마인드", without creating/boosting unfiltered "구글").
+ */
+export function mergeKeywordsWithMatchedExpressions(
+  plainKeywords: string[],
+  matchedExpressions: string[]
+): string[] {
+  if (matchedExpressions.length === 0) {
+    return plainKeywords;
+  }
+
+  const suppressedPlain = new Set<string>();
+  for (const expr of matchedExpressions) {
+    const parsed = parseKeywordExpression(expr);
+    if (!parsed.isExpression || !parsed.valid) continue;
+    for (const term of parsed.positiveTerms) {
+      const norm = normalizeKeyword(term);
+      if (norm) suppressedPlain.add(norm);
+    }
+    for (const term of parsed.negativeTerms) {
+      const norm = normalizeKeyword(term);
+      if (norm) suppressedPlain.add(norm);
+    }
+  }
+
+  const merged: string[] = [];
+  const seen = new Set<string>();
+
+  for (const kw of plainKeywords) {
+    const trimmed = kw.trim();
+    const norm = normalizeKeyword(trimmed);
+    if (!norm || seen.has(norm) || suppressedPlain.has(norm)) continue;
+    seen.add(norm);
+    merged.push(trimmed);
+  }
+
+  for (const expr of matchedExpressions) {
+    const trimmed = expr.trim();
+    const norm = normalizeKeyword(trimmed);
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    merged.push(trimmed);
+  }
+
+  return merged;
+}
+
 export function resolveArticleKeywords(
   article: Article,
   activeKeywordScores?: KeywordScore[]
@@ -159,25 +209,33 @@ export function resolveArticleKeywords(
       ? [...article.keywords]
       : extractKeywords({ title: article.title, summary: article.summary });
 
-  if (!activeKeywordScores || activeKeywordScores.length === 0) {
-    return base;
-  }
-
-  const seen = new Set(base.map((k) => normalizeKeyword(k)));
   const matchedExpressions: string[] = [];
-  for (const item of activeKeywordScores) {
-    if (item.status === 'muted') continue;
-    const label = item.displayLabel.trim() || item.keyword;
-    if (!isKeywordExpression(label)) continue;
+  const seenExpr = new Set<string>();
+
+  const tryAddExpression = (rawExpr: string | undefined) => {
+    const label = rawExpr?.trim() ?? '';
+    if (!label || !isKeywordExpression(label)) return;
     const norm = normalizeKeyword(label);
-    if (!norm || seen.has(norm)) continue;
+    if (!norm || seenExpr.has(norm)) return;
     if (matchesKeywordExpression(article, label)) {
-      seen.add(norm);
+      seenExpr.add(norm);
       matchedExpressions.push(label);
+    }
+  };
+
+  if (activeKeywordScores && activeKeywordScores.length > 0) {
+    for (const item of activeKeywordScores) {
+      if (item.status === 'muted') continue;
+      tryAddExpression(item.displayLabel.trim() || item.keyword);
     }
   }
 
-  return matchedExpressions.length > 0 ? [...base, ...matchedExpressions] : base;
+  // Also respect an expression originKeyword even before activeKeywordScores includes it.
+  if (activeKeywordScores !== undefined) {
+    tryAddExpression(article.originKeyword);
+  }
+
+  return mergeKeywordsWithMatchedExpressions(base, matchedExpressions);
 }
 
 export function buildExclusionRule(

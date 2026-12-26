@@ -50,6 +50,7 @@ import {
   matchesKeywordFilter,
   matchesLanguage,
   matchesSearchQuery,
+  mergeKeywordsWithMatchedExpressions,
   pruneDynamicCacheForKeyword,
   resolveArticleKeywords,
   upsertRuleInList,
@@ -345,16 +346,13 @@ export function createNewsStore(deps: StoreDeps = {}) {
           if (refined.length === 0) return;
 
           // Preserve any matched boolean expression rules on this interaction event
+          // and keep their constituent terms suppressed from plain keyword boosts.
           const preservedExpressions = recordedEvent.keywords.filter((k) => isKeywordExpression(k));
-          const mergedEventKeywords = [...refined];
+          const mergedEventKeywords = mergeKeywordsWithMatchedExpressions(
+            refined,
+            preservedExpressions
+          );
           const mergedNorm = new Set(mergedEventKeywords.map(normalizeKeyword));
-          for (const expr of preservedExpressions) {
-            const norm = normalizeKeyword(expr);
-            if (norm && !mergedNorm.has(norm)) {
-              mergedNorm.add(norm);
-              mergedEventKeywords.push(expr);
-            }
-          }
 
           const initialNorm = new Set(recordedEvent.keywords.map(normalizeKeyword));
           const isSame =

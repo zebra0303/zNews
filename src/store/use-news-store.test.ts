@@ -976,4 +976,55 @@ describe('useNewsStore', () => {
     expect(store.getState().isAuthenticated).toBe(false);
     expect(store.getState().isLoginModalOpen).toBe(true);
   });
+
+  it('boosts the boolean expression and distinct topics without boosting plain expression terms on click and AI refinement', async () => {
+    const repo = new MemoryRepository();
+    const expr = '구글 -매수 -매도 -주식';
+    const googleArticle = makeArticle({
+      id: 'google-deepmind-1',
+      title: '구글 딥마인드 차세대 추론 모델 공개',
+      summary: '구글이 신규 연구 성과를 발표했다.',
+      url: 'https://example.com/google-deepmind-1',
+      keywords: ['구글', '구글 딥마인드'],
+      originKeyword: expr,
+    });
+
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/feeds/default') {
+        return jsonResponse(makeDefaultResponse([]));
+      }
+      if (url.pathname === '/api/feeds/search') {
+        return jsonResponse(makeSearchResponse(expr, 'ko', [googleArticle]));
+      }
+      if (url.pathname === '/api/keywords/extract') {
+        return jsonResponse({
+          keywords: ['구글', '구글 딥마인드', '제미나이'],
+          source: 'gemini',
+        });
+      }
+      return jsonResponse({ error: 'Not found' }, 404);
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    await store.getState().hydrate();
+    await store.getState().addManualKeyword(expr);
+
+    // Click the article fetched by "구글 -매수 -매도 -주식"
+    await store.getState().recordArticleClick(googleArticle);
+
+    // Wait for background AI keyword refinement microtasks to finish
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const scores = store.getState().keywordScores;
+    const byKey = new Map(scores.map((s) => [s.keyword, s]));
+
+    // Expression score increased from 3.0 (manual_boost) to 4.0 (+1.0 click)
+    expect(byKey.get(expr)?.score).toBeCloseTo(4.0, 5);
+    // Distinct compound topics still gain score
+    expect(byKey.get('구글 딥마인드')?.score).toBeCloseTo(1.0, 5);
+    expect(byKey.get('제미나이')?.score).toBeCloseTo(1.0, 5);
+    // Unfiltered plain "구글" must NOT be boosted or created!
+    expect(byKey.has('구글')).toBe(false);
+  });
 });
