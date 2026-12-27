@@ -219,33 +219,33 @@ export async function fetchNaverNewsSearch(
   const display = Math.min(100, Math.max(1, options?.display ?? 12));
   const limit = Math.min(display, Math.max(1, options?.limit ?? 10));
   const cacheKey = `naver:search:${trimmed.toLowerCase()}:${originKeyword.toLowerCase()}:${display}:${limit}`;
-  if (!bypassCache) {
-    const cached = naverSearchCache.get(cacheKey);
-    if (cached) return cached;
-  }
+  return naverSearchCache.getOrLoad(
+    cacheKey,
+    NAVER_SEARCH_CACHE_TTL_MS,
+    async () => {
+      const params = new URLSearchParams({
+        query: trimmed,
+        display: String(display),
+        sort: 'date',
+      });
 
-  const params = new URLSearchParams({
-    query: trimmed,
-    display: String(display),
-    sort: 'date',
-  });
+      const res = await fetch(`${NAVER_NEWS_SEARCH_ENDPOINT}?${params.toString()}`, {
+        headers: {
+          'X-Naver-Client-Id': clientId,
+          'X-Naver-Client-Secret': clientSecret,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(NAVER_SEARCH_TIMEOUT_MS),
+        cache: 'no-store',
+      });
 
-  const res = await fetch(`${NAVER_NEWS_SEARCH_ENDPOINT}?${params.toString()}`, {
-    headers: {
-      'X-Naver-Client-Id': clientId,
-      'X-Naver-Client-Secret': clientSecret,
-      Accept: 'application/json',
+      if (!res.ok) {
+        throw new Error(`Naver News search failed with HTTP ${res.status}`);
+      }
+
+      const payload = (await res.json()) as NaverNewsSearchPayload;
+      return parseNaverNewsJson(payload, { originKeyword, limit });
     },
-    signal: AbortSignal.timeout(NAVER_SEARCH_TIMEOUT_MS),
-    cache: 'no-store',
-  });
-
-  if (!res.ok) {
-    throw new Error(`Naver News search failed with HTTP ${res.status}`);
-  }
-
-  const payload = (await res.json()) as NaverNewsSearchPayload;
-  const articles = parseNaverNewsJson(payload, { originKeyword, limit });
-  naverSearchCache.set(cacheKey, articles, NAVER_SEARCH_CACHE_TTL_MS);
-  return articles;
+    { bypassCache }
+  );
 }

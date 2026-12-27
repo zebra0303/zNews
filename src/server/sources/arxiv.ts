@@ -120,23 +120,22 @@ export function parseArxivXml(xml: string): Article[] {
  * Fetches latest math and AI papers from arXiv Atom API with 10-minute TTL caching.
  */
 export async function fetchArxivArticles(bypassCache = false): Promise<Article[]> {
-  const cacheKey = 'arxiv:default';
-  if (!bypassCache) {
-    const cached = arxivCache.get(cacheKey);
-    if (cached) return cached;
-  }
+  return arxivCache.getOrLoad(
+    'arxiv:default',
+    ARXIV_CACHE_TTL_MS,
+    async () => {
+      const res = await fetchWithTimeout(
+        ARXIV_FEED_URL,
+        7000,
+        'application/atom+xml, application/xml, text/xml'
+      );
+      if (!res.ok) {
+        throw new Error(`arXiv feed failed with HTTP ${res.status}`);
+      }
 
-  const res = await fetchWithTimeout(
-    ARXIV_FEED_URL,
-    7000,
-    'application/atom+xml, application/xml, text/xml'
+      const xml = await res.text();
+      return parseArxivXml(xml);
+    },
+    { bypassCache }
   );
-  if (!res.ok) {
-    throw new Error(`arXiv feed failed with HTTP ${res.status}`);
-  }
-
-  const xml = await res.text();
-  const articles = parseArxivXml(xml);
-  arxivCache.set(cacheKey, articles, ARXIV_CACHE_TTL_MS);
-  return articles;
 }

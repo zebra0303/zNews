@@ -125,6 +125,48 @@ export function applyArticleEnrichPatch(
   };
 }
 
+/**
+ * Applies an immutable article transform across `defaultArticles` and every cached dynamic bucket,
+ * preserving referential equality for untouched buckets.
+ */
+export function mapArticlesAcrossBuckets(
+  defaultArticles: Article[],
+  dynamicArticlesByKey: Record<string, { articles: Article[]; fetchedAt: number }>,
+  mapper: (article: Article) => Article
+): {
+  defaultArticles: Article[];
+  dynamicArticlesByKey: Record<string, { articles: Article[]; fetchedAt: number }>;
+} {
+  let defaultChanged = false;
+  const nextDefault = defaultArticles.map((item) => {
+    const updated = mapper(item);
+    if (updated !== item) defaultChanged = true;
+    return updated;
+  });
+
+  let dynamicChanged = false;
+  const nextDynamic: Record<string, { articles: Article[]; fetchedAt: number }> = {};
+  for (const [key, entry] of Object.entries(dynamicArticlesByKey)) {
+    let bucketChanged = false;
+    const mapped = entry.articles.map((item) => {
+      const updated = mapper(item);
+      if (updated !== item) bucketChanged = true;
+      return updated;
+    });
+    if (bucketChanged) {
+      dynamicChanged = true;
+      nextDynamic[key] = { ...entry, articles: mapped };
+    } else {
+      nextDynamic[key] = entry;
+    }
+  }
+
+  return {
+    defaultArticles: defaultChanged ? nextDefault : defaultArticles,
+    dynamicArticlesByKey: dynamicChanged ? nextDynamic : dynamicArticlesByKey,
+  };
+}
+
 export function createId(prefix: string, nowMs: number): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();

@@ -277,61 +277,63 @@ async function fetchDirectFeedGroup(
   specs: readonly DirectRssFeedSpec[],
   bypassCache: boolean
 ): Promise<Article[]> {
-  if (!bypassCache) {
-    const cached = directRssCache.get(cacheKey);
-    if (cached) return cached;
-  }
-
-  const settled = await Promise.allSettled(
-    specs.map(async (spec) => {
-      const res = await fetchWithTimeout(
-        spec.url,
-        DIRECT_RSS_TIMEOUT_MS,
-        'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8'
+  return directRssCache.getOrLoad(
+    cacheKey,
+    DIRECT_RSS_CACHE_TTL_MS,
+    async () => {
+      const settled = await Promise.allSettled(
+        specs.map(async (spec) => {
+          const res = await fetchWithTimeout(
+            spec.url,
+            DIRECT_RSS_TIMEOUT_MS,
+            'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8'
+          );
+          if (!res.ok) {
+            throw new Error(`${spec.sourceLabel} feed failed with HTTP ${res.status}`);
+          }
+          const xml = await res.text();
+          return parseDirectRssXml(xml, spec);
+        })
       );
-      if (!res.ok) {
-        throw new Error(`${spec.sourceLabel} feed failed with HTTP ${res.status}`);
-      }
-      const xml = await res.text();
-      return parseDirectRssXml(xml, spec);
-    })
-  );
 
-  let fulfilledCount = 0;
-  let firstError: unknown = null;
-  const collected: Article[] = [];
-  const seenUrls = new Set<string>();
+      let fulfilledCount = 0;
+      let firstError: unknown = null;
+      const collected: Article[] = [];
+      const seenUrls = new Set<string>();
 
-  for (const result of settled) {
-    if (result.status === 'fulfilled') {
-      fulfilledCount += 1;
-      for (const article of result.value) {
-        const canon = canonicalizeUrl(article.url);
-        if (seenUrls.has(canon)) continue;
-        seenUrls.add(canon);
-        collected.push(article);
+      for (const result of settled) {
+        if (result.status === 'fulfilled') {
+          fulfilledCount += 1;
+          for (const article of result.value) {
+            const canon = canonicalizeUrl(article.url);
+            if (seenUrls.has(canon)) continue;
+            seenUrls.add(canon);
+            collected.push(article);
+          }
+        } else if (!firstError) {
+          firstError = result.reason;
+        }
       }
-    } else if (!firstError) {
-      firstError = result.reason;
+
+      if (fulfilledCount === 0) {
+        throw firstError instanceof Error
+          ? firstError
+          : new Error(`All direct RSS feeds failed for ${cacheKey}`);
+      }
+
+      collected.sort((a, b) => {
+        const timeA = Date.parse(a.publishedAt);
+        const timeB = Date.parse(b.publishedAt);
+        return (Number.isFinite(timeB) ? timeB : 0) - (Number.isFinite(timeA) ? timeA : 0);
+      });
+
+      return collected;
+    },
+    {
+      bypassCache,
+      shouldCache: (items) => items.length > 0,
     }
-  }
-
-  if (fulfilledCount === 0) {
-    throw firstError instanceof Error
-      ? firstError
-      : new Error(`All direct RSS feeds failed for ${cacheKey}`);
-  }
-
-  collected.sort((a, b) => {
-    const timeA = Date.parse(a.publishedAt);
-    const timeB = Date.parse(b.publishedAt);
-    return (Number.isFinite(timeB) ? timeB : 0) - (Number.isFinite(timeA) ? timeA : 0);
-  });
-
-  if (collected.length > 0) {
-    directRssCache.set(cacheKey, collected, DIRECT_RSS_CACHE_TTL_MS);
-  }
-  return collected;
+  );
 }
 
 /**

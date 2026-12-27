@@ -11,7 +11,7 @@ import { AlgorithmSettingsSection } from './admin/algorithm-settings-section';
 import { ExclusionRulesSection } from './admin/exclusion-rules-section';
 import { ThemeSettingsSection } from './admin/theme-settings-section';
 import { TopKeywordsSection } from './admin/top-keywords-section';
-import { ToastBanner } from './toast-banner';
+import { StoreToastBanner } from './toast-banner';
 
 const TOP_KEYWORDS_LIMIT = 30;
 
@@ -68,14 +68,12 @@ export function AdminDashboard({
   const negativeAffinities = useNewsStore((s) => s.negativeAffinities);
   const selectedLanguage = useNewsStore((s) => s.selectedLanguage);
   const offlineArticlesById = useNewsStore((s) => s.offlineArticlesById);
-  const toast = useNewsStore((s) => s.toast);
 
   const hydrate = useNewsStore((s) => s.hydrate);
   const syncFromServer = useNewsStore((s) => s.syncFromServer);
   const setAuthStatus = useNewsStore((s) => s.setAuthStatus);
   const login = useNewsStore((s) => s.login);
   const logout = useNewsStore((s) => s.logout);
-  const clearToast = useNewsStore((s) => s.clearToast);
   const getTopKeywords = useNewsStore((s) => s.getTopKeywords);
   const addManualKeyword = useNewsStore((s) => s.addManualKeyword);
   const renameKeyword = useNewsStore((s) => s.renameKeyword);
@@ -288,7 +286,7 @@ export function AdminDashboard({
         />
       </main>
 
-      <ToastBanner toast={toast} onDismiss={clearToast} />
+      <StoreToastBanner />
     </div>
   );
 }

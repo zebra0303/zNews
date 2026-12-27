@@ -2,7 +2,7 @@
 
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { useEffect } from 'react';
-import type { ToastNotice } from '@/store/use-news-store';
+import { type ToastNotice, useNewsStore } from '@/store/use-news-store';
 
 export interface ToastBannerProps {
   toast: ToastNotice | null;
@@ -50,4 +50,13 @@ export function ToastBanner({ toast, onDismiss, durationMs = 2600 }: ToastBanner
       </div>
     </div>
   );
+}
+
+/**
+ * Isolated store-connected toast host so showing/dismissing toasts never re-renders parent views.
+ */
+export function StoreToastBanner({ durationMs }: { durationMs?: number }) {
+  const toast = useNewsStore((s) => s.toast);
+  const clearToast = useNewsStore((s) => s.clearToast);
+  return <ToastBanner toast={toast} onDismiss={clearToast} durationMs={durationMs} />;
 }

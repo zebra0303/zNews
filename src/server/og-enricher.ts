@@ -270,26 +270,29 @@ async function fetchOpenGraphMeta(
   timeoutMs: number,
   maxBytes: number
 ): Promise<OpenGraphMeta> {
-  const cached = ogCache.get(url);
-  if (cached !== undefined) return cached;
-
-  const fetched = await fetchSafeHtml({
+  return ogCache.getOrLoad(
     url,
-    maxBytes,
-    timeoutMs,
-    stopAtHeadEnd: false,
-    userAgent: OG_USER_AGENT,
-  });
+    OG_SUCCESS_TTL_MS,
+    async () => {
+      const fetched = await fetchSafeHtml({
+        url,
+        maxBytes,
+        timeoutMs,
+        stopAtHeadEnd: false,
+        userAgent: OG_USER_AGENT,
+      });
 
-  if (!fetched) {
-    ogCache.set(url, {}, OG_FAILURE_TTL_MS);
-    return {};
-  }
+      if (!fetched) {
+        return {};
+      }
 
-  const meta = parseOpenGraphMeta(fetched.html, fetched.effectiveUrl, { title });
-  const ttl = meta.imageUrl || meta.description ? OG_SUCCESS_TTL_MS : OG_FAILURE_TTL_MS;
-  ogCache.set(url, meta, ttl);
-  return meta;
+      return parseOpenGraphMeta(fetched.html, fetched.effectiveUrl, { title });
+    },
+    {
+      resolveTtlMs: (meta) =>
+        meta.imageUrl || meta.description ? OG_SUCCESS_TTL_MS : OG_FAILURE_TTL_MS,
+    }
+  );
 }
 
 export function applyOpenGraphMeta(article: Article, meta: OpenGraphMeta): Article {

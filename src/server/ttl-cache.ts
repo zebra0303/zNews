@@ -3,11 +3,21 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
+export interface GetOrLoadOptions<T> {
+  bypassCache?: boolean;
+  /** Optional predicate to skip caching empty/unhelpful results. Defaults to caching all results. */
+  shouldCache?: (value: T) => boolean;
+  /** Optional dynamic TTL calculator (e.g. shorter TTL for empty results). */
+  resolveTtlMs?: (value: T) => number;
+}
+
 /**
- * Bounded in-memory TTL cache with LRU-style insertion-order refresh on updates.
+ * Bounded in-memory TTL cache with true LRU recency promotion on `get()`
+ * and in-flight request coalescing via `getOrLoad()` to prevent upstream stampedes.
  */
 export class TtlCache<T> {
   private readonly entries = new Map<string, CacheEntry<T>>();
+  private readonly inFlight = new Map<string, Promise<T>>();
   private readonly maxEntries: number;
 
   constructor(maxEntries = 200) {
@@ -21,6 +31,9 @@ export class TtlCache<T> {
       this.entries.delete(key);
       return undefined;
     }
+    // Promote accessed entry to most-recently-used position.
+    this.entries.delete(key);
+    this.entries.set(key, entry);
     return entry.value;
   }
 
@@ -34,6 +47,49 @@ export class TtlCache<T> {
       }
     }
     this.entries.set(key, { value, expiresAt: nowMs + ttlMs });
+  }
+
+  /**
+   * Returns a cached value if fresh; otherwise runs `loader` while coalescing
+   * concurrent requests for the same key into a single upstream call.
+   */
+  async getOrLoad(
+    key: string,
+    ttlMs: number,
+    loader: () => Promise<T>,
+    options: GetOrLoadOptions<T> = {}
+  ): Promise<T> {
+    const bypassCache = options.bypassCache === true;
+    if (!bypassCache) {
+      const cached = this.get(key);
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
+
+    const flightKey = bypassCache ? `__bypass__:${key}` : key;
+    const pending = this.inFlight.get(flightKey);
+    if (pending) {
+      return pending;
+    }
+
+    const promise = loader()
+      .then((value) => {
+        const shouldCache = options.shouldCache ? options.shouldCache(value) : true;
+        if (shouldCache) {
+          const finalTtl = options.resolveTtlMs ? options.resolveTtlMs(value) : ttlMs;
+          if (finalTtl > 0) {
+            this.set(key, value, finalTtl);
+          }
+        }
+        return value;
+      })
+      .finally(() => {
+        this.inFlight.delete(flightKey);
+      });
+
+    this.inFlight.set(flightKey, promise);
+    return promise;
   }
 
   delete(key: string): boolean {

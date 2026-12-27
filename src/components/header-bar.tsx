@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useId, useRef } from 'react';
+import { memo, useEffect, useId, useRef } from 'react';
 import type { FeedCategoryFilter, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
 import { KeywordExpressionPreview } from './keyword-expression-preview';
 
@@ -69,7 +69,7 @@ function formatDynamicStatusText(queries: string[]): string {
   return `${preview}${extra} 최신 기사 검색 중...`;
 }
 
-export function HeaderBar({
+export const HeaderBar = memo(function HeaderBar({
   selectedCategory,
   selectedLanguage,
   selectedSortOrder,
@@ -283,10 +283,10 @@ export function HeaderBar({
         )}
 
         {/* Tier 2: Editorial underline category tabs + minimal sort/language switches */}
-        <div className="flex items-center justify-between gap-2.5 border-t border-stone-200/75 dark:border-zinc-800/75">
+        <div className="flex flex-wrap items-center justify-between gap-x-2.5 border-t border-stone-200/75 sm:flex-nowrap dark:border-zinc-800/75">
           <nav
             aria-label="카테고리 필터"
-            className="no-scrollbar editorial-tab-fade flex min-w-0 flex-1 snap-x items-center gap-0.5 overflow-x-auto sm:gap-1"
+            className="no-scrollbar editorial-tab-fade flex w-full min-w-0 snap-x items-center gap-0.5 overflow-x-auto sm:w-auto sm:flex-1 sm:gap-1"
           >
             {CATEGORY_OPTIONS.map((option) => {
               const active = selectedCategory === option.value;
@@ -320,7 +320,7 @@ export function HeaderBar({
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-1.5 py-1">
+          <div className="flex w-full shrink-0 items-center justify-end gap-1.5 border-t border-stone-200/60 py-1.5 sm:w-auto sm:justify-start sm:border-t-0 sm:py-1 dark:border-zinc-800/60">
             <div
               role="group"
               aria-label="정렬 기준"
@@ -399,4 +399,4 @@ export function HeaderBar({
       </div>
     </header>
   );
-}
+});

@@ -2,6 +2,7 @@
 
 import { Check, EyeOff, Minus, Pencil, Pin, PinOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useId, useMemo, useState } from 'react';
+import { formatIsoDate } from '@/domain/format-date';
 import { parseKeywordExpression } from '@/domain/keywords/query-expression';
 import type { FeedLanguageFilter, KeywordScore } from '@/domain/types';
 import { validateKeywordInputList } from '@/store/store-helpers';
@@ -12,11 +13,6 @@ import {
 } from '../keyword-expression-preview';
 
 const TOP_KEYWORDS_LIMIT = 30;
-
-function formatIsoDate(timestamp: number): string {
-  if (!Number.isFinite(timestamp)) return '-';
-  return new Date(timestamp).toISOString().slice(0, 10);
-}
 
 export interface TopKeywordsSectionProps {
   isHydrated: boolean;
@@ -124,7 +120,7 @@ export function TopKeywordsSection({
       aria-labelledby={headingId}
       className="rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
     >
-      <div className="flex flex-col gap-3 border-b border-zinc-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
+      <div className="flex flex-col gap-3 border-b border-stone-200/75 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
         <div>
           <h2
             id={headingId}
@@ -132,7 +128,7 @@ export function TopKeywordsSection({
           >
             Top 30 키워드 랭킹
           </h2>
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-0.5 text-xs text-stone-500 dark:text-zinc-400">
             시간 감쇠 점수 상위 30개 키워드의 이름을 수정하거나, 점수 조정·고정·뮤트·영구 삭제할 수
             있습니다.
             {selectedLanguage !== 'all' && (
@@ -155,7 +151,7 @@ export function TopKeywordsSection({
               onChange={(e) => setNewKeywordInput(e.target.value)}
               onKeyDown={handleNewKeywordKeyDown}
               placeholder="새 키워드 / 조건식 (예: (시안|서안)&중국 -채서안)"
-              className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+              className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-stone-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-stone-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
             />
             <button
               type="submit"
@@ -193,7 +189,7 @@ export function TopKeywordsSection({
               className="w-full border-collapse text-left text-xs"
             >
               <thead>
-                <tr className="border-b border-zinc-200 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                <tr className="border-b border-stone-200 text-[11px] font-semibold uppercase tracking-wide text-stone-500 dark:border-zinc-800 dark:text-zinc-400">
                   <th scope="col" className="w-14 py-2 pr-3">
                     순위
                   </th>
@@ -211,7 +207,7 @@ export function TopKeywordsSection({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              <tbody className="divide-y divide-stone-100 dark:divide-zinc-800/80">
                 {topKeywords.map((item, idx) => {
                   const rank = idx + 1;
                   const isPinned = item.status === 'pinned';

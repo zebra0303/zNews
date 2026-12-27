@@ -2,16 +2,12 @@
 
 import { Ban, CheckCircle2, FlaskConical, Plus, Trash2 } from 'lucide-react';
 import { type FormEvent, useId, useMemo, useState } from 'react';
+import { formatIsoDate } from '@/domain/format-date';
 import { extractKeywords } from '@/domain/keywords/extractor';
 import { containsHangul, normalizeKeyword } from '@/domain/keywords/normalizer';
 import { evaluateArticleExclusion } from '@/domain/scoring/article-filter';
 import type { Article, ExclusionReason, ExclusionRule, KeywordScore } from '@/domain/types';
 import type { QuickExclusionInput } from '@/store/use-news-store';
-
-function formatIsoDate(timestamp: number): string {
-  if (!Number.isFinite(timestamp)) return '-';
-  return new Date(timestamp).toISOString().slice(0, 10);
-}
 
 function describeExclusionReason(
   reason: ExclusionReason | undefined,
@@ -130,14 +126,14 @@ export function ExclusionRulesSection({
       aria-labelledby={headingId}
       className="rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
     >
-      <div className="border-b border-zinc-100 pb-4 dark:border-zinc-800">
+      <div className="border-b border-stone-200/75 pb-4 dark:border-zinc-800">
         <h2
           id={headingId}
           className="text-base font-bold tracking-tight text-zinc-950 dark:text-white"
         >
           제외 필터 규칙
         </h2>
-        <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+        <p className="mt-1 text-xs leading-relaxed text-stone-500 dark:text-zinc-400">
           특정 키워드와 함께 특정 문구가 포함된 기사(예: 키워드 &apos;애플&apos; + 제외 문구
           &apos;주가&apos;) 또는 모든 기사에서 특정 문구(예: &apos;광고&apos;, &apos;협찬&apos;)를
           자동으로 제외합니다.
@@ -148,7 +144,7 @@ export function ExclusionRulesSection({
         <div className="space-y-4">
           <form
             onSubmit={(e) => void handleSubmit(e)}
-            className="grid grid-cols-1 gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end dark:border-zinc-800 dark:bg-zinc-950/60"
+            className="grid grid-cols-1 gap-3 rounded-xl border border-stone-200/90 bg-stone-50/75 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end dark:border-zinc-800 dark:bg-zinc-950/60"
           >
             <div>
               <label
@@ -251,7 +247,7 @@ export function ExclusionRulesSection({
           )}
         </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
+        <div className="rounded-xl border border-stone-200/90 bg-stone-50/75 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
           <div className="mb-3 flex items-center gap-2">
             <FlaskConical
               className="h-4 w-4 text-indigo-600 dark:text-indigo-400"

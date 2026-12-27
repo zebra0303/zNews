@@ -33,7 +33,7 @@ export function ThemeSettingsSection({
       aria-labelledby={headingId}
       className="rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
     >
-      <div className="flex flex-col gap-3 border-b border-zinc-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
+      <div className="flex flex-col gap-3 border-b border-stone-200/75 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
         <div>
           <h2
             id={headingId}
@@ -42,7 +42,7 @@ export function ThemeSettingsSection({
             <Palette className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
             <span>컬러 테마 &amp; 외관 모드</span>
           </h2>
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-0.5 text-xs text-stone-500 dark:text-zinc-400">
             선택한 컬러 테마와 라이트/다크 모드는 서버에 저장되어 웹과 모바일 앱 전체에 즉시
             적용됩니다.
           </p>
@@ -51,7 +51,7 @@ export function ThemeSettingsSection({
         <div
           role="group"
           aria-label="외관 모드 선택"
-          className="inline-flex shrink-0 items-center self-start rounded-xl border border-zinc-200/90 bg-zinc-100/90 p-1 sm:self-auto dark:border-zinc-800 dark:bg-zinc-950"
+          className="inline-flex shrink-0 items-center self-start rounded-xl border border-stone-200/90 bg-stone-100/80 p-1 sm:self-auto dark:border-zinc-800 dark:bg-zinc-950"
         >
           {THEME_MODE_OPTIONS.map((mode) => {
             const active = activeMode === mode.id;
@@ -92,7 +92,7 @@ export function ThemeSettingsSection({
               className={`group flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all ${
                 selected
                   ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/40 dark:border-indigo-400 dark:bg-indigo-500/15 dark:ring-indigo-400/40'
-                  : 'border-zinc-200/90 bg-zinc-50/60 hover:border-zinc-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-zinc-700 dark:hover:bg-zinc-900'
+                  : 'border-stone-200/90 bg-stone-50/60 hover:border-stone-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-zinc-700 dark:hover:bg-zinc-900'
               }`}
             >
               <div className="flex w-full items-center justify-between">

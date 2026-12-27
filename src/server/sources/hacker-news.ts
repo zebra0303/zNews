@@ -75,52 +75,55 @@ export function normalizeHackerNewsItem(item: HackerNewsRawItem): Article | null
  * Fetches top Hacker News stories with parallel item resolution and 10-minute TTL caching.
  */
 export async function fetchHackerNewsArticles(bypassCache = false): Promise<Article[]> {
-  const cacheKey = 'hn:topstories';
-  if (!bypassCache) {
-    const cached = hnCache.get(cacheKey);
-    if (cached) return cached;
-  }
+  return hnCache.getOrLoad(
+    'hn:topstories',
+    HN_CACHE_TTL_MS,
+    async () => {
+      const topRes = await fetchWithTimeout(HN_TOP_STORIES_URL, 7000, 'application/json');
+      if (!topRes.ok) {
+        throw new Error(`Hacker News topstories failed with HTTP ${topRes.status}`);
+      }
 
-  const topRes = await fetchWithTimeout(HN_TOP_STORIES_URL, 7000, 'application/json');
-  if (!topRes.ok) {
-    throw new Error(`Hacker News topstories failed with HTTP ${topRes.status}`);
-  }
+      const ids = (await topRes.json()) as unknown;
+      if (!Array.isArray(ids)) {
+        throw new Error('Hacker News topstories response was not an array');
+      }
 
-  const ids = (await topRes.json()) as unknown;
-  if (!Array.isArray(ids)) {
-    throw new Error('Hacker News topstories response was not an array');
-  }
+      const targetIds = ids
+        .filter((id): id is number => typeof id === 'number' && Number.isInteger(id))
+        .slice(0, HN_TOP_LIMIT);
 
-  const targetIds = ids
-    .filter((id): id is number => typeof id === 'number' && Number.isInteger(id))
-    .slice(0, HN_TOP_LIMIT);
+      const itemResults = await Promise.allSettled(
+        targetIds.map(async (id) => {
+          const res = await fetchWithTimeout(
+            HN_ITEM_URL(id),
+            HN_ITEM_TIMEOUT_MS,
+            'application/json'
+          );
+          if (!res.ok) return null;
+          const raw = (await res.json()) as HackerNewsRawItem | null;
+          return raw ? normalizeHackerNewsItem(raw) : null;
+        })
+      );
 
-  const itemResults = await Promise.allSettled(
-    targetIds.map(async (id) => {
-      const res = await fetchWithTimeout(HN_ITEM_URL(id), HN_ITEM_TIMEOUT_MS, 'application/json');
-      if (!res.ok) return null;
-      const raw = (await res.json()) as HackerNewsRawItem | null;
-      return raw ? normalizeHackerNewsItem(raw) : null;
-    })
-  );
+      const articles: Article[] = [];
+      for (const result of itemResults) {
+        if (result.status === 'fulfilled' && result.value) {
+          articles.push(result.value);
+        }
+      }
 
-  const articles: Article[] = [];
-  for (const result of itemResults) {
-    if (result.status === 'fulfilled' && result.value) {
-      articles.push(result.value);
+      let repo;
+      try {
+        repo = getServerRepository();
+      } catch {
+        repo = undefined;
+      }
+      return enrichArticlesWithOpenGraph(articles, repo ? { repo } : undefined);
+    },
+    {
+      bypassCache,
+      shouldCache: (items) => items.length > 0,
     }
-  }
-
-  let repo;
-  try {
-    repo = getServerRepository();
-  } catch {
-    repo = undefined;
-  }
-  const enriched = await enrichArticlesWithOpenGraph(articles, repo ? { repo } : undefined);
-
-  if (enriched.length > 0 || targetIds.length === 0) {
-    hnCache.set(cacheKey, enriched, HN_CACHE_TTL_MS);
-  }
-  return enriched;
+  );
 }

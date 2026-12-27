@@ -85,23 +85,22 @@ export function parseQuantaRssXml(xml: string): Article[] {
  * Fetches latest Quanta Magazine articles with 10-minute TTL caching.
  */
 export async function fetchQuantaArticles(bypassCache = false): Promise<Article[]> {
-  const cacheKey = 'quanta:feed';
-  if (!bypassCache) {
-    const cached = quantaCache.get(cacheKey);
-    if (cached) return cached;
-  }
+  return quantaCache.getOrLoad(
+    'quanta:feed',
+    QUANTA_CACHE_TTL_MS,
+    async () => {
+      const res = await fetchWithTimeout(
+        QUANTA_FEED_URL,
+        7000,
+        'application/rss+xml, application/xml, text/xml'
+      );
+      if (!res.ok) {
+        throw new Error(`Quanta Magazine feed failed with HTTP ${res.status}`);
+      }
 
-  const res = await fetchWithTimeout(
-    QUANTA_FEED_URL,
-    7000,
-    'application/rss+xml, application/xml, text/xml'
+      const xml = await res.text();
+      return parseQuantaRssXml(xml);
+    },
+    { bypassCache }
   );
-  if (!res.ok) {
-    throw new Error(`Quanta Magazine feed failed with HTTP ${res.status}`);
-  }
-
-  const xml = await res.text();
-  const articles = parseQuantaRssXml(xml);
-  quantaCache.set(cacheKey, articles, QUANTA_CACHE_TTL_MS);
-  return articles;
 }

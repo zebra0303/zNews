@@ -12,12 +12,14 @@ import {
   Loader2,
   Sparkles,
 } from 'lucide-react';
-import { type FormEvent, useId, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { formatRelativeTime } from '@/domain/format-date';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import { isKeywordExpression } from '@/domain/keywords/query-expression';
 import type { ArticleCategory, RankedArticle } from '@/domain/types';
 import { sanitizeHttpUrl } from '@/domain/url';
 import type { QuickExclusionInput } from '@/store/use-news-store';
+import { ArticleExcludeForm } from './article-exclude-form';
 
 export interface ArticleCardProps {
   article: RankedArticle;
@@ -61,22 +63,6 @@ const CATEGORY_META: Record<ArticleCategory, { label: string; textClass: string 
     textClass: 'text-amber-700 dark:text-amber-400',
   },
 };
-
-function formatRelativeTime(isoDate: string): string {
-  const parsed = Date.parse(isoDate);
-  if (!Number.isFinite(parsed)) {
-    return '';
-  }
-  const diffMs = Math.max(0, Date.now() - parsed);
-  const diffMin = Math.floor(diffMs / 60_000);
-  if (diffMin < 1) return '방금 전';
-  if (diffMin < 60) return `${diffMin}분 전`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}시간 전`;
-  const diffDay = Math.floor(diffHour / 24);
-  if (diffDay < 30) return `${diffDay}일 전`;
-  return new Date(parsed).toISOString().slice(0, 10);
-}
 
 function collectUniqueKeywords(article: RankedArticle): string[] {
   const candidates = [
@@ -128,7 +114,7 @@ function isRedundantSummary(summary: string | undefined, title: string): boolean
   return !normSummary || normSummary === normTitle;
 }
 
-export function ArticleCard({
+export const ArticleCard = memo(function ArticleCard({
   article,
   variant = 'editorial',
   heroBadgeLabel = 'Top Briefing',
@@ -147,17 +133,13 @@ export function ArticleCard({
   onSaveOffline,
   onOpenOfflineReader,
 }: ArticleCardProps) {
-  const targetSelectId = useId();
-  const phraseInputId = useId();
   const isHero = variant === 'hero';
+  const [isExcludeOpen, setIsExcludeOpen] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const keywordOptions = useMemo(() => collectUniqueKeywords(article), [article]);
   const matchedExpressions = useMemo(() => collectMatchedExpressions(article), [article]);
   const defaultTargetKeyword = keywordOptions[0] ?? matchedExpressions[0] ?? '';
-
-  const [isExcludeOpen, setIsExcludeOpen] = useState(false);
-  const [targetKeyword, setTargetKeyword] = useState(defaultTargetKeyword);
-  const [excludePhrase, setExcludePhrase] = useState('');
 
   const matchedNormalized = useMemo(
     () => new Set(article.matchedKeywords.map((kw) => normalizeKeyword(kw))),
@@ -169,7 +151,6 @@ export function ArticleCard({
     () => (article.imageUrl ? sanitizeHttpUrl(article.imageUrl) : null),
     [article.imageUrl]
   );
-  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const showThumbnail = Boolean(safeImageUrl && failedImageUrl !== safeImageUrl);
   const displaySummary = useMemo(
     () => (isRedundantSummary(article.summary, article.title) ? '' : article.summary.trim()),
@@ -231,32 +212,6 @@ export function ArticleCard({
         {img}
       </div>
     );
-  };
-
-  const handleToggleExclude = () => {
-    setIsExcludeOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setTargetKeyword(defaultTargetKeyword);
-        setExcludePhrase('');
-      }
-      return next;
-    });
-  };
-
-  const handleApplyExclusion = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedPhrase = excludePhrase.trim();
-    if (!trimmedPhrase) return;
-
-    const trimmedTarget = targetKeyword.trim();
-    onDismissArticle(article, {
-      targetKeyword: trimmedTarget || undefined,
-      targetDisplayLabel: trimmedTarget || undefined,
-      excludePhrase: trimmedPhrase,
-    });
-    setIsExcludeOpen(false);
-    setExcludePhrase('');
   };
 
   const metadataRow = (
@@ -386,7 +341,6 @@ export function ArticleCard({
 
   const tagsAndActionsBar = (
     <footer className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      {/* Minimal clean hashtag links (up to 4, no noisy grey boxes) */}
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         {keywordOptions.slice(0, 4).map((keyword) => {
           const matched = matchedNormalized.has(normalizeKeyword(keyword));
@@ -407,14 +361,13 @@ export function ArticleCard({
         })}
       </div>
 
-      {/* Calm editorial action controls (quiet at rest on desktop, full clarity on hover/active/touch) */}
       <div className="flex flex-wrap items-center gap-0.5 sm:opacity-80 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
           type="button"
           aria-pressed={isLiked}
           title="좋아요 (+2.5)"
           onClick={() => onToggleLike(article)}
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
+          className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
             isLiked
               ? 'bg-rose-500/10 font-semibold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300'
               : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -429,7 +382,7 @@ export function ArticleCard({
           aria-pressed={isBookmarked}
           title="북마크 (+2.5)"
           onClick={() => onToggleBookmark(article)}
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
+          className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
             isBookmarked
               ? 'bg-amber-500/12 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
               : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -458,7 +411,7 @@ export function ArticleCard({
                 ? '저장된 본문 오프라인 리더로 읽기'
                 : '오프라인에서 읽을 수 있도록 본문 저장'
             }
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+            className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
               isOfflineSaved
                 ? 'bg-sky-500/12 font-semibold text-sky-700 hover:bg-sky-500/20 dark:bg-sky-400/20 dark:text-sky-200 dark:hover:bg-sky-400/30'
                 : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -479,7 +432,7 @@ export function ArticleCard({
           type="button"
           title="관심 없음 (-1.5)"
           onClick={() => onDismissArticle(article)}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-stone-500 transition-colors hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-stone-500 transition-colors hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
         >
           <Ban className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="sr-only sm:not-sr-only">관심 없음</span>
@@ -489,8 +442,8 @@ export function ArticleCard({
           type="button"
           aria-expanded={isExcludeOpen}
           title="문구 제외 규칙 추가"
-          onClick={handleToggleExclude}
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
+          onClick={() => setIsExcludeOpen((prev) => !prev)}
+          className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
             isExcludeOpen
               ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
               : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
@@ -504,66 +457,15 @@ export function ArticleCard({
   );
 
   const inlineExclusionForm = isExcludeOpen ? (
-    <form
-      onSubmit={handleApplyExclusion}
-      className="mt-3 flex flex-col gap-2 rounded-xl border border-stone-200/90 bg-white p-3 shadow-xs sm:flex-row sm:items-end dark:border-zinc-800 dark:bg-zinc-900"
-    >
-      <div className="sm:w-36">
-        <label
-          htmlFor={targetSelectId}
-          className="mb-1 block text-[11px] font-semibold text-stone-600 dark:text-zinc-400"
-        >
-          대상 키워드
-        </label>
-        <select
-          id={targetSelectId}
-          value={targetKeyword}
-          onChange={(e) => setTargetKeyword(e.target.value)}
-          className="w-full rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-        >
-          {keywordOptions.map((kw) => (
-            <option key={normalizeKeyword(kw)} value={kw}>
-              {kw}
-            </option>
-          ))}
-          <option value="">전체 기사</option>
-        </select>
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <label
-          htmlFor={phraseInputId}
-          className="mb-1 block text-[11px] font-semibold text-stone-600 dark:text-zinc-400"
-        >
-          제외할 문구
-        </label>
-        <input
-          id={phraseInputId}
-          type="text"
-          value={excludePhrase}
-          onChange={(e) => setExcludePhrase(e.target.value)}
-          placeholder="예: 주가, 광고, 속보"
-          className="w-full rounded-lg border border-stone-300 bg-stone-50 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-stone-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-        />
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1.5">
-        <button
-          type="submit"
-          disabled={excludePhrase.trim().length === 0}
-          className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300"
-        >
-          규칙 적용 &amp; 숨기기
-        </button>
-        <button
-          type="button"
-          onClick={() => setIsExcludeOpen(false)}
-          className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-        >
-          취소
-        </button>
-      </div>
-    </form>
+    <ArticleExcludeForm
+      keywordOptions={keywordOptions}
+      defaultTargetKeyword={defaultTargetKeyword}
+      onApply={(quickExclusion) => {
+        onDismissArticle(article, quickExclusion);
+        setIsExcludeOpen(false);
+      }}
+      onCancel={() => setIsExcludeOpen(false)}
+    />
   ) : null;
 
   if (isHero) {
@@ -576,7 +478,7 @@ export function ArticleCard({
           className={
             showThumbnail
               ? 'grid grid-cols-1 items-center gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:gap-7'
-              : 'rounded-2xl border border-stone-200/80 bg-white/80 p-5 dark:border-zinc-800/80 dark:bg-zinc-900/50'
+              : 'border-l-2 border-indigo-500/75 py-1 pl-4 sm:pl-5 dark:border-indigo-400/70'
           }
         >
           {showThumbnail && (
@@ -619,4 +521,4 @@ export function ArticleCard({
       {inlineExclusionForm}
     </article>
   );
-}
+});

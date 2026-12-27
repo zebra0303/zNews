@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
-import { type FormEvent, type KeyboardEvent, useId, useMemo, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, memo, useId, useMemo, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import {
   MAX_HALF_LIFE_DAYS,
@@ -47,7 +47,7 @@ export interface InterestPanelProps {
 
 const SIDEBAR_LEADERBOARD_LIMIT = 15;
 
-export function InterestPanel({
+export const InterestPanel = memo(function InterestPanel({
   keywordScores,
   mutedRules,
   settings,
@@ -437,4 +437,4 @@ export function InterestPanel({
       </section>
     </div>
   );
-}
+});

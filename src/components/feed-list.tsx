@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -116,7 +116,7 @@ function FeedSkeleton() {
   );
 }
 
-export function FeedList({
+export const FeedList = memo(function FeedList({
   articles,
   sourceStatuses,
   isLoadingDefault,
@@ -445,4 +445,4 @@ export function FeedList({
       )}
     </section>
   );
-}
+});

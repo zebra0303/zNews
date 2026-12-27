@@ -1,10 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
-import type { Article, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
+import type {
+  Article,
+  BookmarkedArticle,
+  FeedLanguageFilter,
+  FeedSortOrder,
+  OfflineArticleRecord,
+  RankedArticle,
+} from '@/domain/types';
 import { useOnlineStatus, usePwaInstallPrompt } from '@/hooks/use-online-status';
-import { useNewsStore } from '@/store/use-news-store';
+import { computeRankedFeed, selectVisibleArticles } from '@/store/feed-selectors';
+import { type QuickExclusionInput, useNewsStore } from '@/store/use-news-store';
 import { FeedList } from './feed-list';
 import { HeaderBar } from './header-bar';
 import { InterestPanel } from './interest-panel';
@@ -12,7 +20,14 @@ import { LoginModal } from './login-modal';
 import { MobileInterestDrawer } from './mobile-interest-drawer';
 import { OfflineReaderModal } from './offline-reader-modal';
 import { OnboardingModal } from './onboarding-modal';
-import { ToastBanner } from './toast-banner';
+import { StoreToastBanner } from './toast-banner';
+
+const EMPTY_BOOKMARKS: BookmarkedArticle[] = [];
+const EMPTY_OFFLINE_MAP: Record<string, OfflineArticleRecord> = {};
+const EMPTY_RANKED_FEED = {
+  ranked: [] as RankedArticle[],
+  activeOriginKeywords: new Set<string>(),
+};
 
 export interface ZNewsAppProps {
   initialSortOrder?: FeedSortOrder;
@@ -54,7 +69,6 @@ export function ZNewsApp({
   const authResolved = useNewsStore((s) => s.authResolved);
   const isLoginModalOpen = useNewsStore((s) => s.isLoginModalOpen);
   const loginModalMessage = useNewsStore((s) => s.loginModalMessage);
-  const toast = useNewsStore((s) => s.toast);
   const offlineArticlesById = useNewsStore((s) => s.offlineArticlesById);
   const savingOfflineIds = useNewsStore((s) => s.savingOfflineIds);
   const isBatchSavingOffline = useNewsStore((s) => s.isBatchSavingOffline);
@@ -66,7 +80,6 @@ export function ZNewsApp({
   const closeLoginModal = useNewsStore((s) => s.closeLoginModal);
   const login = useNewsStore((s) => s.login);
   const logout = useNewsStore((s) => s.logout);
-  const clearToast = useNewsStore((s) => s.clearToast);
   const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
   const enrichVisibleArticles = useNewsStore((s) => s.enrichVisibleArticles);
   const saveArticleOffline = useNewsStore((s) => s.saveArticleOffline);
@@ -156,24 +169,59 @@ export function ZNewsApp({
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [syncFromServer]);
 
-  const visibleArticles = useMemo(
-    () => useNewsStore.getState().getVisibleArticles(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      selectedCategory,
-      selectedLanguage,
-      selectedSortOrder,
-      activeKeywordFilter,
-      searchQuery,
-      bookmarks,
-      offlineArticlesById,
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const isUtilityView = selectedCategory === 'bookmarks' || selectedCategory === 'offline';
+
+  // Stage 1: Heavy feed ranking & deduplication — skips utility tabs and ignores search/sort/offline changes.
+  const rankedFeed = useMemo(() => {
+    if (isUtilityView) return EMPTY_RANKED_FEED;
+    return computeRankedFeed({
       defaultArticles,
       dynamicArticlesByKey,
       keywordScores,
       settings,
+      selectedLanguage,
       exclusionRules,
       dismissedArticleIds,
       negativeAffinities,
+    });
+  }, [
+    isUtilityView,
+    defaultArticles,
+    dynamicArticlesByKey,
+    keywordScores,
+    settings,
+    selectedLanguage,
+    exclusionRules,
+    dismissedArticleIds,
+    negativeAffinities,
+  ]);
+
+  const activeBookmarks = selectedCategory === 'bookmarks' ? bookmarks : EMPTY_BOOKMARKS;
+  const activeOfflineMap = selectedCategory === 'offline' ? offlineArticlesById : EMPTY_OFFLINE_MAP;
+
+  // Stage 2: Fast O(N) category/language/keyword/search filtering + optional latest sort.
+  const visibleArticles = useMemo(
+    () =>
+      selectVisibleArticles({
+        rankedFeed,
+        bookmarks: activeBookmarks,
+        offlineArticlesById: activeOfflineMap,
+        selectedCategory,
+        selectedLanguage,
+        selectedSortOrder,
+        activeKeywordFilter,
+        searchQuery: deferredSearchQuery,
+      }),
+    [
+      rankedFeed,
+      activeBookmarks,
+      activeOfflineMap,
+      selectedCategory,
+      selectedLanguage,
+      selectedSortOrder,
+      activeKeywordFilter,
+      deferredSearchQuery,
     ]
   );
 
@@ -246,39 +294,122 @@ export function ZNewsApp({
     [activeKeywordFilter, setActiveKeywordFilter]
   );
 
+  const handleClearKeywordFilter = useCallback(
+    () => setActiveKeywordFilter(null),
+    [setActiveKeywordFilter]
+  );
+  const handleRefresh = useCallback(() => {
+    void refreshAllFeeds();
+  }, [refreshAllFeeds]);
+  const handleArticleClick = useCallback(
+    (article: RankedArticle) => {
+      void recordArticleClick(article);
+    },
+    [recordArticleClick]
+  );
+  const handleToggleLike = useCallback(
+    (article: RankedArticle) => {
+      void toggleLike(article);
+    },
+    [toggleLike]
+  );
+  const handleToggleBookmark = useCallback(
+    (article: RankedArticle) => {
+      void toggleBookmark(article);
+    },
+    [toggleBookmark]
+  );
+  const handleDismissArticle = useCallback(
+    (article: RankedArticle, quickExclusion?: QuickExclusionInput) => {
+      void dismissArticle(article, quickExclusion);
+    },
+    [dismissArticle]
+  );
+  const handleSaveOffline = useCallback(
+    (article: Article) => {
+      void saveArticleOffline(article);
+    },
+    [saveArticleOffline]
+  );
+  const handleBatchSaveOffline = useCallback(
+    (articles: Article[]) => {
+      void saveArticlesOfflineBatch(articles);
+    },
+    [saveArticlesOfflineBatch]
+  );
+  const handleRemoveOffline = useCallback(
+    (articleId: string) => {
+      void removeOfflineArticle(articleId);
+    },
+    [removeOfflineArticle]
+  );
   const handleEnrichArticles = useCallback(
     (articles: Parameters<typeof enrichVisibleArticles>[0]) => {
       void enrichVisibleArticles(articles);
     },
     [enrichVisibleArticles]
   );
+  const handleOpenMobileInterests = useCallback(() => setIsMobileDrawerOpen(true), []);
+  const handleCloseMobileDrawer = useCallback(() => setIsMobileDrawerOpen(false), []);
+  const handleReopenOnboardingFromPanel = useCallback(() => {
+    setIsMobileDrawerOpen(false);
+    reopenOnboarding();
+  }, [reopenOnboarding]);
+  const handleOpenLogin = useCallback(
+    () => openLoginModal('설정을 변경하거나 관리자 기능을 사용하려면 로그인하세요.'),
+    [openLoginModal]
+  );
+  const handleLogout = useCallback(() => {
+    void logout();
+  }, [logout]);
+  const handleInstallPwa = useCallback(() => {
+    void promptInstall();
+  }, [promptInstall]);
+  const handleCloseReader = useCallback(() => setReaderArticle(null), []);
 
   const effectiveLanguage = isHydrated ? selectedLanguage : (initialLanguage ?? selectedLanguage);
   const effectiveSortOrder = isHydrated
     ? selectedSortOrder
     : (initialSortOrder ?? selectedSortOrder);
 
-  const sharedPanelProps = {
-    keywordScores,
-    mutedRules,
-    settings,
-    selectedLanguage: effectiveLanguage,
-    activeKeywordFilter,
-    eventsCount: events.length,
-    exclusionRulesCount: exclusionRules.length,
-    dismissedCount: dismissedArticleIds.length,
-    onAddManualKeyword: addManualKeyword,
-    onSelectKeywordFilter: setActiveKeywordFilter,
-    onTogglePinKeyword: togglePinKeyword,
-    onMuteKeyword: muteKeyword,
-    onUnmuteKeyword: unmuteKeyword,
-    onChangeHalfLifeDays: setHalfLifeDays,
-    onReopenOnboarding: () => {
-      setIsMobileDrawerOpen(false);
-      reopenOnboarding();
-    },
-    onResetHistory: resetHistory,
-  };
+  const sharedPanelProps = useMemo(
+    () => ({
+      keywordScores,
+      mutedRules,
+      settings,
+      selectedLanguage: effectiveLanguage,
+      activeKeywordFilter,
+      eventsCount: events.length,
+      exclusionRulesCount: exclusionRules.length,
+      dismissedCount: dismissedArticleIds.length,
+      onAddManualKeyword: addManualKeyword,
+      onSelectKeywordFilter: setActiveKeywordFilter,
+      onTogglePinKeyword: togglePinKeyword,
+      onMuteKeyword: muteKeyword,
+      onUnmuteKeyword: unmuteKeyword,
+      onChangeHalfLifeDays: setHalfLifeDays,
+      onReopenOnboarding: handleReopenOnboardingFromPanel,
+      onResetHistory: resetHistory,
+    }),
+    [
+      keywordScores,
+      mutedRules,
+      settings,
+      effectiveLanguage,
+      activeKeywordFilter,
+      events.length,
+      exclusionRules.length,
+      dismissedArticleIds.length,
+      addManualKeyword,
+      setActiveKeywordFilter,
+      togglePinKeyword,
+      muteKeyword,
+      unmuteKeyword,
+      setHalfLifeDays,
+      handleReopenOnboardingFromPanel,
+      resetHistory,
+    ]
+  );
 
   return (
     <div className="min-h-dvh bg-[#faf9f6] text-zinc-900 dark:bg-[#0b0c0f] dark:text-zinc-100">
@@ -294,19 +425,17 @@ export function ZNewsApp({
         isRefreshing={isLoadingDefault || activeDynamicQueries.length > 0}
         isOnline={isOnline}
         canInstallPwa={canInstallPwa}
-        onInstallPwa={() => void promptInstall()}
+        onInstallPwa={handleInstallPwa}
         onSelectCategory={setSelectedCategory}
         onSelectLanguage={setSelectedLanguage}
         onSelectSortOrder={setSelectedSortOrder}
         onSearchQueryChange={setSearchQuery}
-        onRefresh={() => void refreshAllFeeds()}
-        onOpenMobileInterests={() => setIsMobileDrawerOpen(true)}
+        onRefresh={handleRefresh}
+        onOpenMobileInterests={handleOpenMobileInterests}
         authEnabled={effectiveAuthEnabled}
         isAuthenticated={effectiveAuthenticated}
-        onOpenLogin={() =>
-          openLoginModal('설정을 변경하거나 관리자 기능을 사용하려면 로그인하세요.')
-        }
-        onLogout={() => void logout()}
+        onOpenLogin={handleOpenLogin}
+        onLogout={handleLogout}
       />
 
       <main className="mx-auto max-w-[1320px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
@@ -328,20 +457,18 @@ export function ZNewsApp({
             savingOfflineIds={savingOfflineIdSet}
             isBatchSavingOffline={isBatchSavingOffline}
             isOnline={isOnline}
-            onClearKeywordFilter={() => setActiveKeywordFilter(null)}
+            onClearKeywordFilter={handleClearKeywordFilter}
             onSearchQueryChange={setSearchQuery}
-            onRetry={() => void refreshAllFeeds()}
+            onRetry={handleRefresh}
             onReopenOnboarding={reopenOnboarding}
-            onArticleClick={(article) => void recordArticleClick(article)}
-            onToggleLike={(article) => void toggleLike(article)}
-            onToggleBookmark={(article) => void toggleBookmark(article)}
-            onDismissArticle={(article, quickExclusion) =>
-              void dismissArticle(article, quickExclusion)
-            }
+            onArticleClick={handleArticleClick}
+            onToggleLike={handleToggleLike}
+            onToggleBookmark={handleToggleBookmark}
+            onDismissArticle={handleDismissArticle}
             onKeywordClick={handleKeywordClick}
-            onSaveOffline={(article) => void saveArticleOffline(article)}
+            onSaveOffline={handleSaveOffline}
             onOpenOfflineReader={handleOpenOfflineReader}
-            onBatchSaveOffline={(articles) => void saveArticlesOfflineBatch(articles)}
+            onBatchSaveOffline={handleBatchSaveOffline}
             onEnrichArticles={handleEnrichArticles}
           />
 
@@ -358,13 +485,13 @@ export function ZNewsApp({
 
       <MobileInterestDrawer
         isOpen={isMobileDrawerOpen}
-        onClose={() => setIsMobileDrawerOpen(false)}
+        onClose={handleCloseMobileDrawer}
         {...sharedPanelProps}
       />
 
       <OnboardingModal
         isOpen={isOnboardingOpen}
-        onComplete={(keywords) => completeOnboarding(keywords)}
+        onComplete={completeOnboarding}
         onDismiss={handleOnboardingDismiss}
       />
 
@@ -380,12 +507,12 @@ export function ZNewsApp({
         record={readerArticle ? (offlineArticlesById[readerArticle.id] ?? null) : null}
         isLoading={readerArticle ? savingOfflineIdSet.has(readerArticle.id) : false}
         isOnline={isOnline}
-        onClose={() => setReaderArticle(null)}
-        onSaveOffline={(article) => void saveArticleOffline(article)}
-        onRemoveOffline={(articleId) => void removeOfflineArticle(articleId)}
+        onClose={handleCloseReader}
+        onSaveOffline={handleSaveOffline}
+        onRemoveOffline={handleRemoveOffline}
       />
 
-      <ToastBanner toast={toast} onDismiss={clearToast} />
+      <StoreToastBanner />
     </div>
   );
 }
