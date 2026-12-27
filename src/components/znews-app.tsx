@@ -281,11 +281,12 @@ export function ZNewsApp({
   };
 
   return (
-    <div className="min-h-dvh bg-zinc-50 text-zinc-900 dark:bg-[#0b0b0e] dark:text-zinc-100">
+    <div className="min-h-dvh bg-[#faf9f6] text-zinc-900 dark:bg-[#0b0c0f] dark:text-zinc-100">
       <HeaderBar
         selectedCategory={selectedCategory}
         selectedLanguage={effectiveLanguage}
         selectedSortOrder={effectiveSortOrder}
+        searchQuery={searchQuery}
         bookmarkCount={bookmarks.length}
         offlineCount={offlineCount}
         interestCount={keywordScores.length}
@@ -297,6 +298,7 @@ export function ZNewsApp({
         onSelectCategory={setSelectedCategory}
         onSelectLanguage={setSelectedLanguage}
         onSelectSortOrder={setSelectedSortOrder}
+        onSearchQueryChange={setSearchQuery}
         onRefresh={() => void refreshAllFeeds()}
         onOpenMobileInterests={() => setIsMobileDrawerOpen(true)}
         authEnabled={effectiveAuthEnabled}
@@ -307,14 +309,15 @@ export function ZNewsApp({
         onLogout={() => void logout()}
       />
 
-      <main className="mx-auto max-w-[1380px] px-2.5 py-3 sm:px-5 sm:py-5 lg:px-6">
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <main className="mx-auto max-w-[1320px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-10">
           <FeedList
             articles={visibleArticles}
             sourceStatuses={sourceStatuses}
             isLoadingDefault={isLoadingDefault}
             defaultError={defaultError}
             selectedCategory={selectedCategory}
+            selectedSortOrder={effectiveSortOrder}
             activeKeywordFilter={activeKeywordFilter}
             searchQuery={searchQuery}
             isHydrated={isHydrated}
@@ -342,8 +345,11 @@ export function ZNewsApp({
             onEnrichArticles={handleEnrichArticles}
           />
 
-          <aside aria-label="관심사 및 설정" className="hidden lg:block">
-            <div className="sticky top-24 max-h-[calc(100dvh-7rem)] overflow-y-auto pr-1">
+          <aside
+            aria-label="관심사 및 설정"
+            className="hidden border-l border-stone-200/90 pl-7 lg:block dark:border-zinc-800/80"
+          >
+            <div className="sticky top-28 max-h-[calc(100dvh-8rem)] overflow-y-auto pr-1">
               <InterestPanel {...sharedPanelProps} />
             </div>
           </aside>

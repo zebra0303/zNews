@@ -967,4 +967,72 @@ describe('ZNewsApp', () => {
       fireEvent(window, new Event('online'));
     }
   });
+
+  it('renders Editorial Briefing lead hero for the top story and toggles the sidebar algorithm settings accordion', async () => {
+    const articles = [
+      makeArticle({
+        id: 'lead-1',
+        title: '리드 스토리 대표 브리핑 기사',
+        imageUrl: 'https://cdn.example.com/lead.jpg',
+        keywords: ['AI'],
+      }),
+      makeArticle({
+        id: 'stream-2',
+        title: '두 번째 에디토리얼 스트림 기사',
+        keywords: ['테크'],
+      }),
+    ];
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      readArticleIds: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: articles,
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse(articles).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: true,
+      isLoginModalOpen: false,
+      loginModalMessage: null,
+    });
+
+    render(<ZNewsApp />);
+
+    // Lead story displays editorial briefing eyebrow badge; second story renders as hairline stream row
+    const leadCard = screen.getByText('리드 스토리 대표 브리핑 기사').closest('article')!;
+    const secondCard = screen.getByText('두 번째 에디토리얼 스트림 기사').closest('article')!;
+    expect(within(leadCard).getByText('Lead Story')).toBeInTheDocument();
+    expect(within(secondCard).queryByText('Lead Story')).not.toBeInTheDocument();
+
+    // Header integrates the single feed search input directly inside banner
+    const header = screen.getByRole('banner');
+    expect(within(header).getByLabelText('피드 내 기사 검색')).toBeInTheDocument();
+
+    // Sidebar algorithm settings accordion starts collapsed and expands on click
+    const sidebar = screen.getByRole('complementary', { name: '관심사 및 설정' });
+    const toggleBtn = within(sidebar).getByRole('button', { name: /알고리즘 · 제외 규칙 설정/ });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(within(sidebar).queryByLabelText('시간 감쇠 반감기 (H)')).not.toBeInTheDocument();
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(within(sidebar).getByLabelText('시간 감쇠 반감기 (H)')).toBeInTheDocument();
+  });
 });

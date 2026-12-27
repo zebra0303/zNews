@@ -128,7 +128,7 @@ export function ExclusionRulesSection({
   return (
     <section
       aria-labelledby={headingId}
-      className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90"
+      className="rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
     >
       <div className="border-b border-zinc-100 pb-4 dark:border-zinc-800">
         <h2

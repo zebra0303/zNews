@@ -6,17 +6,22 @@ import {
   Lock,
   LogOut,
   RefreshCw,
+  Search,
   Settings2,
   SlidersHorizontal,
   WifiOff,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useEffect, useId, useRef } from 'react';
 import type { FeedCategoryFilter, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
+import { KeywordExpressionPreview } from './keyword-expression-preview';
 
 export interface HeaderBarProps {
   selectedCategory: FeedCategoryFilter;
   selectedLanguage: FeedLanguageFilter;
   selectedSortOrder: FeedSortOrder;
+  searchQuery?: string;
   bookmarkCount: number;
   offlineCount?: number;
   interestCount: number;
@@ -28,6 +33,7 @@ export interface HeaderBarProps {
   onSelectCategory: (category: FeedCategoryFilter) => void;
   onSelectLanguage: (language: FeedLanguageFilter) => void;
   onSelectSortOrder: (sortOrder: FeedSortOrder) => void;
+  onSearchQueryChange?: (query: string) => void;
   onRefresh: () => void;
   onOpenMobileInterests: () => void;
   authEnabled?: boolean;
@@ -67,6 +73,7 @@ export function HeaderBar({
   selectedCategory,
   selectedLanguage,
   selectedSortOrder,
+  searchQuery = '',
   bookmarkCount,
   offlineCount = 0,
   interestCount,
@@ -78,6 +85,7 @@ export function HeaderBar({
   onSelectCategory,
   onSelectLanguage,
   onSelectSortOrder,
+  onSearchQueryChange,
   onRefresh,
   onOpenMobileInterests,
   authEnabled = false,
@@ -85,11 +93,35 @@ export function HeaderBar({
   onOpenLogin,
   onLogout,
 }: HeaderBarProps) {
+  const searchInputId = useId();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!onSearchQueryChange) return;
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [onSearchQueryChange]);
+
   return (
-    <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/88 backdrop-blur-xl dark:border-zinc-800/80 dark:bg-[#0b0b0e]/88">
-      <div className="mx-auto max-w-[1380px] px-2.5 sm:px-5 lg:px-6">
-        {/* Top bar: ultra-compact single row */}
-        <div className="flex h-11 items-center justify-between gap-2 sm:h-12">
+    <header className="sticky top-0 z-30 border-b border-stone-200/90 bg-[#faf9f6]/92 backdrop-blur-xl dark:border-zinc-800/85 dark:bg-[#0b0c0f]/90">
+      <div className="mx-auto max-w-[1320px] px-3.5 sm:px-6 lg:px-8">
+        {/* Tier 1: Editorial masthead + integrated search + utility actions */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
@@ -99,12 +131,12 @@ export function HeaderBar({
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-violet-600 text-xs font-black tracking-tighter text-white shadow-xs transition-transform group-hover:scale-105 dark:from-indigo-500 dark:to-violet-500">
                 z
               </span>
-              <div className="flex items-baseline gap-1.5 leading-none">
-                <span className="text-[15px] font-extrabold tracking-tight text-zinc-950 sm:text-base dark:text-white">
+              <div className="flex items-baseline gap-2 leading-none">
+                <span className="text-[16px] font-extrabold tracking-tight text-zinc-950 dark:text-white">
                   zNews
                 </span>
-                <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline dark:text-zinc-500">
-                  Personal AI News
+                <span className="hidden text-[11px] font-medium tracking-wide text-stone-500 xl:inline dark:text-zinc-500">
+                  Daily Intelligence
                 </span>
               </div>
             </Link>
@@ -113,7 +145,7 @@ export function HeaderBar({
               <div
                 role="status"
                 aria-live="polite"
-                className="hidden max-w-xs items-center gap-1.5 truncate rounded-full border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 md:inline-flex dark:border-indigo-400/25 dark:bg-indigo-500/15 dark:text-indigo-200"
+                className="hidden max-w-[230px] items-center gap-1.5 truncate rounded-full border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 lg:inline-flex dark:border-indigo-400/25 dark:bg-indigo-500/15 dark:text-indigo-200"
               >
                 <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
                 <span className="truncate">{formatDynamicStatusText(activeDynamicQueries)}</span>
@@ -121,13 +153,60 @@ export function HeaderBar({
             )}
           </div>
 
+          {onSearchQueryChange && (
+            <div className="order-last w-full md:order-none md:w-auto md:max-w-md md:flex-1">
+              <div className="relative">
+                <label htmlFor={searchInputId} className="sr-only">
+                  피드 내 기사 검색
+                </label>
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-stone-400 dark:text-zinc-500"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  id={searchInputId}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => onSearchQueryChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && searchQuery) {
+                      e.preventDefault();
+                      onSearchQueryChange('');
+                    }
+                  }}
+                  placeholder="기사·조건식 검색 (| & - 지원)"
+                  className="w-full rounded-full border border-stone-200/95 bg-white/95 py-1.5 pr-9 pl-8.5 text-xs text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.02)] placeholder:text-stone-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => onSearchQueryChange('')}
+                    aria-label="검색어 지우기"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-1 text-stone-400 transition-colors hover:bg-stone-100 hover:text-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <kbd
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border border-stone-200/90 bg-stone-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stone-400 md:inline-block dark:border-zinc-700/80 dark:bg-zinc-800/80 dark:text-zinc-500"
+                  >
+                    /
+                  </kbd>
+                )}
+              </div>
+              <KeywordExpressionPreview value={searchQuery} className="mt-1.5" />
+            </div>
+          )}
+
           <div className="flex shrink-0 items-center gap-1.5">
             {canInstallPwa && onInstallPwa && (
               <button
                 type="button"
                 onClick={onInstallPwa}
                 title="홈 화면에 앱으로 설치"
-                className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/90 px-2 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 sm:px-2.5 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/90 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">앱 설치</span>
@@ -139,7 +218,7 @@ export function HeaderBar({
               onClick={onRefresh}
               disabled={isRefreshing || !isOnline}
               title={isOnline ? '새로고침' : '오프라인 상태에서는 새로고침할 수 없습니다'}
-              className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-zinc-200/90 bg-zinc-50 px-2 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-55 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
@@ -151,7 +230,7 @@ export function HeaderBar({
             <Link
               href="/admin"
               title="Top 30 / 필터 관리"
-              className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-zinc-200/90 bg-zinc-50 px-2 text-xs font-semibold text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400/50 dark:hover:text-indigo-300"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400/50 dark:hover:text-indigo-300"
             >
               <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>관리자</span>
@@ -163,7 +242,7 @@ export function HeaderBar({
                   type="button"
                   onClick={onOpenLogin}
                   title="관리자 로그인"
-                  className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 sm:px-2.5 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
                 >
                   <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>로그인</span>
@@ -173,7 +252,7 @@ export function HeaderBar({
                   type="button"
                   onClick={onLogout}
                   title="로그아웃"
-                  className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-zinc-200/90 bg-zinc-50 px-2 text-xs font-semibold text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-stone-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">로그아웃</span>
@@ -183,7 +262,7 @@ export function HeaderBar({
             <button
               type="button"
               onClick={onOpenMobileInterests}
-              className="inline-flex h-7.5 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 lg:hidden dark:bg-indigo-500 dark:hover:bg-indigo-400"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 lg:hidden dark:bg-indigo-500 dark:hover:bg-indigo-400"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="tabular-nums">관심사 ({interestCount})</span>
@@ -191,23 +270,23 @@ export function HeaderBar({
           </div>
         </div>
 
-        {/* Mobile dynamic query status pill (only when active) */}
+        {/* Mobile/tablet dynamic query status pill (only when active) */}
         {activeDynamicQueries.length > 0 && (
           <div
             role="status"
             aria-live="polite"
-            className="mb-1.5 flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 md:hidden dark:border-indigo-400/25 dark:bg-indigo-500/15 dark:text-indigo-200"
+            className="mb-1.5 flex items-center gap-1.5 rounded-full border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 lg:hidden dark:border-indigo-400/25 dark:bg-indigo-500/15 dark:text-indigo-200"
           >
             <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
             <span className="truncate">{formatDynamicStatusText(activeDynamicQueries)}</span>
           </div>
         )}
 
-        {/* Compact single-row filter bar: categories + language switch */}
-        <div className="flex items-center justify-between gap-2 border-t border-zinc-100 py-1.5 dark:border-zinc-800/70">
+        {/* Tier 2: Editorial underline category tabs + minimal sort/language switches */}
+        <div className="flex items-center justify-between gap-2.5 border-t border-stone-200/75 dark:border-zinc-800/75">
           <nav
             aria-label="카테고리 필터"
-            className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+            className="no-scrollbar editorial-tab-fade flex min-w-0 flex-1 snap-x items-center gap-0.5 overflow-x-auto sm:gap-1"
           >
             {CATEGORY_OPTIONS.map((option) => {
               const active = selectedCategory === option.value;
@@ -223,23 +302,29 @@ export function HeaderBar({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onSelectCategory(option.value)}
-                  className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums transition-all ${
+                  className={`relative shrink-0 snap-start px-2.5 py-2 text-xs tabular-nums transition-colors ${
                     active
-                      ? 'bg-zinc-900 text-white shadow-xs dark:bg-zinc-100 dark:text-zinc-950'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100'
+                      ? 'font-bold text-zinc-950 dark:text-white'
+                      : 'font-medium text-stone-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
                   }`}
                 >
-                  {label}
+                  <span>{label}</span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2 bottom-0 border-b-2 border-indigo-600 dark:border-indigo-400"
+                    />
+                  )}
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5 py-1">
             <div
               role="group"
               aria-label="정렬 기준"
-              className="inline-flex shrink-0 items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+              className="inline-flex shrink-0 items-center rounded-lg border border-stone-200/90 bg-stone-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
             >
               {SORT_OPTIONS.map((option) => {
                 const active = selectedSortOrder === option.value;
@@ -249,10 +334,10 @@ export function HeaderBar({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onSelectSortOrder(option.value)}
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-all ${
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all ${
                       active
-                        ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-white'
-                        : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                        ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-700 dark:text-white'
+                        : 'text-stone-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
                     }`}
                   >
                     {option.label}
@@ -264,7 +349,7 @@ export function HeaderBar({
             <div
               role="group"
               aria-label="언어 필터"
-              className="inline-flex shrink-0 items-center rounded-full border border-zinc-200/90 bg-zinc-100/90 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+              className="inline-flex shrink-0 items-center rounded-lg border border-stone-200/90 bg-stone-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
             >
               {LANGUAGE_OPTIONS.map((option) => {
                 const active = selectedLanguage === option.value;
@@ -274,10 +359,10 @@ export function HeaderBar({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onSelectLanguage(option.value)}
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-all sm:px-2.5 ${
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all sm:px-2.5 ${
                       active
-                        ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-700 dark:text-white'
-                        : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                        ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-700 dark:text-white'
+                        : 'text-stone-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
                     }`}
                   >
                     {option.label}

@@ -30,8 +30,8 @@ export function AdminLoginGate({ onLogin }: AdminLoginGateProps) {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-zinc-50 px-4 py-10 text-zinc-900 dark:bg-[#0b0b0e] dark:text-zinc-100">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-200/90 bg-white p-6 shadow-lg dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-[#faf9f6] px-4 py-10 text-zinc-900 dark:bg-[#0b0c0f] dark:text-zinc-100">
+      <div className="w-full max-w-sm rounded-2xl border border-stone-200/90 bg-white p-6 shadow-lg dark:border-zinc-800 dark:bg-[#12141a]">
         <div className="flex items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600/10 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300">
             <Lock className="h-5 w-5" aria-hidden="true" />

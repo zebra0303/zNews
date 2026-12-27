@@ -86,12 +86,12 @@ export function OfflineReaderModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       {...dialogProps}
-      className="m-auto w-[min(95vw,44rem)] max-h-[90dvh] overflow-hidden rounded-2xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+      className="m-auto w-[min(95vw,45rem)] max-h-[90dvh] overflow-hidden rounded-2xl border border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
     >
       {targetArticle && (
         <div className="flex max-h-[90dvh] flex-col">
           {/* Sticky reader toolbar */}
-          <div className="flex items-center justify-between gap-2 border-b border-zinc-200/90 bg-zinc-50/90 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/70">
+          <div className="flex items-center justify-between gap-2 border-b border-stone-200/90 bg-white/90 px-4 py-3 backdrop-blur-md dark:border-zinc-800 dark:bg-[#0b0c0f]/80">
             <div className="flex min-w-0 items-center gap-2">
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-500/12 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-200">
                 <BookOpen className="h-3 w-3" aria-hidden="true" />
@@ -190,7 +190,7 @@ export function OfflineReaderModal({
 
             <h2
               id={titleId}
-              className="text-xl leading-snug font-extrabold tracking-tight text-zinc-950 sm:text-2xl dark:text-white"
+              className="editorial-headline text-xl leading-snug font-extrabold tracking-tight text-zinc-950 sm:text-2xl dark:text-white"
             >
               {targetArticle.title}
             </h2>
@@ -226,7 +226,7 @@ export function OfflineReaderModal({
 
                 {paragraphs.length > 0 ? (
                   <div
-                    className={`mt-5 space-y-4 text-zinc-800 dark:text-zinc-200 ${FONT_SIZE_CLASSES[fontSize]}`}
+                    className={`editorial-body mt-5 max-w-[65ch] space-y-4 text-zinc-800 dark:text-zinc-200 ${FONT_SIZE_CLASSES[fontSize]}`}
                   >
                     {paragraphs.map((paragraph, idx) => (
                       <p key={idx}>{paragraph}</p>
@@ -242,7 +242,7 @@ export function OfflineReaderModal({
           </div>
 
           {/* Footer actions */}
-          <div className="flex items-center justify-between gap-2 border-t border-zinc-200/90 bg-zinc-50/80 px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950/70">
+          <div className="flex items-center justify-between gap-2 border-t border-stone-200/90 bg-white/85 px-5 py-3 dark:border-zinc-800 dark:bg-[#0b0c0f]/80">
             {safeUrl && isOnline ? (
               <a
                 href={safeUrl}

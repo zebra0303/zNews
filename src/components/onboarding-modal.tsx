@@ -180,7 +180,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       {...dialogProps}
-      className="m-auto w-[min(92vw,36rem)] max-h-[90dvh] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+      className="m-auto w-[min(92vw,36rem)] max-h-[90dvh] overflow-y-auto rounded-2xl border border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
     >
       <div className="flex flex-col">
         <div className="flex items-start justify-between gap-4 border-b border-stone-200 px-6 py-5 dark:border-zinc-800">
@@ -189,7 +189,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               맞춤 피드 초기 설정
             </div>
-            <h2 id={titleId} className="text-xl font-bold tracking-tight">
+            <h2 id={titleId} className="editorial-headline text-xl font-extrabold tracking-tight">
               관심 키워드로 맞춤 뉴스 시작하기
             </h2>
             <p

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -17,12 +17,12 @@ import type {
   Article,
   DefaultFeedsResponse,
   FeedCategoryFilter,
+  FeedSortOrder,
   OfflineArticleRecord,
   RankedArticle,
 } from '@/domain/types';
 import type { QuickExclusionInput } from '@/store/use-news-store';
 import { ArticleCard } from './article-card';
-import { KeywordExpressionPreview } from './keyword-expression-preview';
 
 const FEED_PAGE_SIZE = 25;
 
@@ -32,6 +32,7 @@ export interface FeedListProps {
   isLoadingDefault: boolean;
   defaultError: string | null;
   selectedCategory: FeedCategoryFilter;
+  selectedSortOrder?: FeedSortOrder;
   activeKeywordFilter: string | null;
   searchQuery?: string;
   isHydrated: boolean;
@@ -68,25 +69,49 @@ const SOURCE_LABELS: Record<keyof DefaultFeedsResponse['sourceStatuses'], string
   globalRss: '글로벌 매체 RSS',
 };
 
+const CATEGORY_HEADINGS: Record<FeedCategoryFilter, string> = {
+  all: '오늘의 브리핑',
+  personalized: '맞춤 추천 브리핑',
+  general: '종합 뉴스',
+  tech: '테크 브리핑',
+  'science-math': '과학 · 수학',
+  bookmarks: '저장한 북마크',
+  offline: '오프라인 저장함',
+};
+
 function FeedSkeleton() {
   return (
-    <div className="space-y-4" aria-label="기사 불러오는 중">
-      {[0, 1, 2].map((idx) => (
-        <div
-          key={idx}
-          className="animate-pulse rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
-        >
-          <div className="mb-3 flex gap-2">
-            <div className="h-4 w-20 rounded-full bg-zinc-200 dark:bg-zinc-800" />
-            <div className="h-4 w-12 rounded-full bg-zinc-200 dark:bg-zinc-800" />
+    <div className="space-y-6" aria-label="기사 불러오는 중">
+      <div className="animate-pulse border-b border-stone-200/90 pb-6 dark:border-zinc-800/80">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <div className="space-y-3">
+            <div className="h-4 w-36 rounded-full bg-stone-200 dark:bg-zinc-800" />
+            <div className="h-7 w-full rounded-md bg-stone-200 dark:bg-zinc-800" />
+            <div className="h-7 w-4/5 rounded-md bg-stone-200 dark:bg-zinc-800" />
+            <div className="space-y-2 pt-1">
+              <div className="h-3.5 w-full rounded bg-stone-200/70 dark:bg-zinc-800/70" />
+              <div className="h-3.5 w-3/4 rounded bg-stone-200/70 dark:bg-zinc-800/70" />
+            </div>
           </div>
-          <div className="h-5 w-4/5 rounded-md bg-zinc-200 dark:bg-zinc-800" />
-          <div className="mt-3 space-y-2">
-            <div className="h-3.5 w-full rounded bg-zinc-100 dark:bg-zinc-800/70" />
-            <div className="h-3.5 w-2/3 rounded bg-zinc-100 dark:bg-zinc-800/70" />
-          </div>
+          <div className="aspect-[16/10] w-full rounded-2xl bg-stone-200/80 dark:bg-zinc-800/80" />
         </div>
-      ))}
+      </div>
+
+      <div className="divide-y divide-stone-200/80 dark:divide-zinc-800/70">
+        {[0, 1, 2].map((idx) => (
+          <div key={idx} className="animate-pulse py-4">
+            <div className="mb-2 flex gap-2">
+              <div className="h-3.5 w-24 rounded bg-stone-200 dark:bg-zinc-800" />
+              <div className="h-3.5 w-14 rounded bg-stone-200 dark:bg-zinc-800" />
+            </div>
+            <div className="h-5 w-4/5 rounded bg-stone-200 dark:bg-zinc-800" />
+            <div className="mt-2.5 space-y-1.5">
+              <div className="h-3.5 w-full rounded bg-stone-200/70 dark:bg-zinc-800/70" />
+              <div className="h-3.5 w-2/3 rounded bg-stone-200/70 dark:bg-zinc-800/70" />
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -97,6 +122,7 @@ export function FeedList({
   isLoadingDefault,
   defaultError,
   selectedCategory,
+  selectedSortOrder = 'recommended',
   activeKeywordFilter,
   searchQuery = '',
   isHydrated,
@@ -121,8 +147,6 @@ export function FeedList({
   onBatchSaveOffline,
   onEnrichArticles,
 }: FeedListProps) {
-  const searchInputId = useId();
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const trimmedSearch = searchQuery.trim();
   const filterScopeKey = `${selectedCategory}::${activeKeywordFilter ?? ''}::${trimmedSearch}`;
   const [pagingState, setPagingState] = useState({
@@ -142,27 +166,6 @@ export function FeedList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedKey, onEnrichArticles]);
 
-  useEffect(() => {
-    if (!onSearchQueryChange) return;
-    const handleGlobalKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      searchInputRef.current?.focus();
-    };
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [onSearchQueryChange]);
-
   const failedSources = sourceStatuses
     ? (
         Object.entries(sourceStatuses) as Array<
@@ -173,79 +176,53 @@ export function FeedList({
         .map(([key]) => SOURCE_LABELS[key])
     : [];
 
+  // Show Lead Story Hero spotlight on primary feed views (not during search or utility views)
+  const showLeadHero =
+    displayedArticles.length > 0 &&
+    !trimmedSearch &&
+    selectedCategory !== 'bookmarks' &&
+    selectedCategory !== 'offline';
+  const heroArticle = showLeadHero ? displayedArticles[0] : null;
+  const streamArticles = showLeadHero ? displayedArticles.slice(1) : displayedArticles;
+
   return (
-    <section
-      aria-label="뉴스 피드"
-      className="min-w-0 space-y-2.5 sm:space-y-3 [overflow-anchor:none]"
-    >
-      {onSearchQueryChange && (
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <label htmlFor={searchInputId} className="sr-only">
-                피드 내 기사 검색
-              </label>
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 dark:text-zinc-500"
-                aria-hidden="true"
-              />
-              <input
-                ref={searchInputRef}
-                id={searchInputId}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => onSearchQueryChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && searchQuery) {
-                    e.preventDefault();
-                    onSearchQueryChange('');
-                  }
-                }}
-                placeholder="피드 내 검색 (제목·요약·언론사 · 조건식 | & - 지원 · 단축키 /)"
-                className="w-full rounded-xl border border-zinc-200/90 bg-white py-2 pr-8 pl-8.5 text-xs text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.02)] placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none sm:text-[13px] dark:border-zinc-800/90 dark:bg-zinc-900/90 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => onSearchQueryChange('')}
-                  aria-label="검색어 지우기"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-            {!isLoadingDefault && (
-              <span className="shrink-0 rounded-lg bg-zinc-100 px-2.5 py-2 text-[11px] font-semibold tabular-nums text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
-                {articles.length}건
-              </span>
-            )}
-            {onBatchSaveOffline &&
-              isOnline &&
-              displayedArticles.length > 0 &&
-              selectedCategory !== 'offline' && (
-                <button
-                  type="button"
-                  disabled={isBatchSavingOffline}
-                  onClick={() => onBatchSaveOffline(displayedArticles)}
-                  title="현재 피드 상위 10개 기사를 오프라인 읽기용으로 저장"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200/90 bg-white px-2.5 py-2 text-[11px] font-semibold text-zinc-700 transition-colors hover:border-sky-300 hover:text-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-sky-400/50 dark:hover:text-sky-300"
-                >
-                  {isBatchSavingOffline ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span className="hidden sm:inline">오프라인 저장</span>
-                </button>
-              )}
-          </div>
-          <KeywordExpressionPreview value={searchQuery} />
+    <section aria-label="뉴스 피드" className="min-w-0 space-y-4 [overflow-anchor:none]">
+      {/* Subtle single-line editorial section bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 pb-2.5 dark:border-zinc-800/80">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h1 className="text-xs font-extrabold tracking-wider text-stone-500 uppercase dark:text-zinc-400">
+            {trimmedSearch ? `"${trimmedSearch}" 검색 결과` : CATEGORY_HEADINGS[selectedCategory]}
+          </h1>
+          {!isLoadingDefault && (
+            <span className="text-xs font-medium tabular-nums text-stone-400 dark:text-zinc-500">
+              {articles.length}건
+            </span>
+          )}
         </div>
-      )}
+
+        {onBatchSaveOffline &&
+          isOnline &&
+          displayedArticles.length > 0 &&
+          selectedCategory !== 'offline' && (
+            <button
+              type="button"
+              disabled={isBatchSavingOffline}
+              onClick={() => onBatchSaveOffline(displayedArticles)}
+              title="현재 피드 상위 10개 기사를 오프라인 읽기용으로 저장"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-stone-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-zinc-600 transition-colors hover:border-sky-300 hover:text-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-sky-400/50 dark:hover:text-sky-300"
+            >
+              {isBatchSavingOffline ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>오프라인 저장</span>
+            </button>
+          )}
+      </div>
 
       {activeKeywordFilter && (
-        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/90 px-3 py-2 text-xs sm:text-sm dark:border-indigo-400/30 dark:bg-indigo-500/15">
+        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3.5 py-2 text-xs sm:text-sm dark:border-indigo-400/30 dark:bg-indigo-500/15">
           <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-100">
             <Search
               className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300"
@@ -302,24 +279,24 @@ export function FeedList({
       {isLoadingDefault && articles.length === 0 ? (
         <FeedSkeleton />
       ) : articles.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-12 text-center dark:border-zinc-700 dark:bg-zinc-900/60">
+        <div className="rounded-2xl border border-dashed border-stone-300 bg-white/80 px-6 py-14 text-center dark:border-zinc-700 dark:bg-zinc-900/50">
           {selectedCategory === 'bookmarks' ? (
             <Bookmark
-              className="mx-auto mb-3 h-8 w-8 text-zinc-400 dark:text-zinc-500"
+              className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500"
               aria-hidden="true"
             />
           ) : selectedCategory === 'offline' ? (
             <BookOpen
-              className="mx-auto mb-3 h-8 w-8 text-zinc-400 dark:text-zinc-500"
+              className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500"
               aria-hidden="true"
             />
           ) : (
             <FilterX
-              className="mx-auto mb-3 h-8 w-8 text-zinc-400 dark:text-zinc-500"
+              className="mx-auto mb-3 h-8 w-8 text-stone-400 dark:text-zinc-500"
               aria-hidden="true"
             />
           )}
-          <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+          <h2 className="editorial-headline text-base font-bold text-zinc-900 dark:text-zinc-100">
             {trimmedSearch
               ? `"${trimmedSearch}"와 일치하는 기사가 없습니다`
               : selectedCategory === 'bookmarks'
@@ -332,7 +309,7 @@ export function FeedList({
                       ? '아직 맞춤 추천 기사가 없습니다'
                       : '표시할 기사가 없습니다'}
           </h2>
-          <p className="mx-auto mt-1.5 max-w-md text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="editorial-body mx-auto mt-1.5 max-w-md text-sm text-stone-500 dark:text-zinc-400">
             {trimmedSearch
               ? '다른 검색어를 입력하거나 검색어를 지워 전체 피드를 확인해 보세요.'
               : selectedCategory === 'bookmarks'
@@ -381,7 +358,7 @@ export function FeedList({
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  className="rounded-xl border border-stone-300 bg-white px-4 py-2 text-xs font-semibold text-zinc-700 hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
                 >
                   새로고침
                 </button>
@@ -389,29 +366,66 @@ export function FeedList({
           </div>
         </div>
       ) : (
-        <div className="space-y-2.5 sm:space-y-3 [overflow-anchor:none]">
-          {displayedArticles.map((article) => (
-            <ArticleCard
-              key={article.id}
-              article={article}
-              isLiked={likedIds.has(article.id)}
-              isBookmarked={bookmarkedIds.has(article.id)}
-              isRead={readIds.has(article.id)}
-              isOfflineSaved={Boolean(offlineArticlesById[article.id])}
-              isSavingOffline={savingOfflineIds?.has(article.id) ?? false}
-              isOnline={isOnline}
-              isHydrated={isHydrated}
-              onArticleClick={onArticleClick}
-              onToggleLike={onToggleLike}
-              onToggleBookmark={onToggleBookmark}
-              onDismissArticle={onDismissArticle}
-              onKeywordClick={onKeywordClick}
-              onSaveOffline={onSaveOffline}
-              onOpenOfflineReader={onOpenOfflineReader}
-            />
-          ))}
+        <div className="[overflow-anchor:none]">
+          {heroArticle && (
+            <div className="border-b border-stone-200/90 pb-6 dark:border-zinc-800/85">
+              <ArticleCard
+                key={heroArticle.id}
+                article={heroArticle}
+                variant="hero"
+                heroBadgeLabel={
+                  selectedSortOrder === 'latest'
+                    ? 'Latest Lead'
+                    : heroArticle.interestScore > 0
+                      ? 'Top Briefing'
+                      : 'Lead Story'
+                }
+                isLiked={likedIds.has(heroArticle.id)}
+                isBookmarked={bookmarkedIds.has(heroArticle.id)}
+                isRead={readIds.has(heroArticle.id)}
+                isOfflineSaved={Boolean(offlineArticlesById[heroArticle.id])}
+                isSavingOffline={savingOfflineIds?.has(heroArticle.id) ?? false}
+                isOnline={isOnline}
+                isHydrated={isHydrated}
+                onArticleClick={onArticleClick}
+                onToggleLike={onToggleLike}
+                onToggleBookmark={onToggleBookmark}
+                onDismissArticle={onDismissArticle}
+                onKeywordClick={onKeywordClick}
+                onSaveOffline={onSaveOffline}
+                onOpenOfflineReader={onOpenOfflineReader}
+              />
+            </div>
+          )}
+
+          {streamArticles.length > 0 && (
+            <div className="divide-y divide-stone-200/85 [overflow-anchor:none] dark:divide-zinc-800/75">
+              {streamArticles.map((article) => (
+                <ArticleCard
+                  key={article.id}
+                  article={article}
+                  variant="editorial"
+                  isLiked={likedIds.has(article.id)}
+                  isBookmarked={bookmarkedIds.has(article.id)}
+                  isRead={readIds.has(article.id)}
+                  isOfflineSaved={Boolean(offlineArticlesById[article.id])}
+                  isSavingOffline={savingOfflineIds?.has(article.id) ?? false}
+                  isOnline={isOnline}
+                  isHydrated={isHydrated}
+                  onArticleClick={onArticleClick}
+                  onToggleLike={onToggleLike}
+                  onToggleBookmark={onToggleBookmark}
+                  onDismissArticle={onDismissArticle}
+                  onKeywordClick={onKeywordClick}
+                  onSaveOffline={onSaveOffline}
+                  onOpenOfflineReader={onOpenOfflineReader}
+                />
+              ))}
+            </div>
+          )}
+
           {remainingCount > 0 && (
-            <div className="flex justify-center pt-2">
+            <div className="flex justify-center border-t border-stone-200/80 pt-5 dark:border-zinc-800/75">
               <button
                 type="button"
                 onClick={() =>
@@ -420,7 +434,7 @@ export function FeedList({
                     visibleCount: visibleCount + FEED_PAGE_SIZE,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-5 py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-5 py-2 text-xs font-semibold text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition hover:border-stone-400 hover:bg-stone-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-600 dark:hover:bg-zinc-800"
               >
                 <ChevronDown className="h-4 w-4" aria-hidden="true" />더 보기 (남은 {remainingCount}
                 건)

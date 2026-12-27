@@ -49,7 +49,7 @@ export function AlgorithmSettingsSection({
       </h2>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
+        <div className="rounded-xl border border-stone-200/90 bg-white p-5 dark:border-zinc-800/85 dark:bg-[#12141a]">
           <div className="mb-2 flex items-center justify-between gap-2">
             <label
               htmlFor={halfLifeSliderId}
@@ -89,7 +89,7 @@ export function AlgorithmSettingsSection({
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-200/90 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
+        <div className="rounded-xl border border-stone-200/90 bg-white p-5 dark:border-zinc-800/85 dark:bg-[#12141a]">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
               <ShieldBan className="h-4 w-4 text-zinc-500 dark:text-zinc-400" aria-hidden="true" />
@@ -123,7 +123,7 @@ export function AlgorithmSettingsSection({
           )}
         </div>
 
-        <div className="flex flex-col justify-between gap-4 rounded-xl border border-zinc-200/90 bg-white p-5 shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90">
+        <div className="flex flex-col justify-between gap-4 rounded-xl border border-stone-200/90 bg-white p-5 dark:border-zinc-800/85 dark:bg-[#12141a]">
           <div>
             <h3 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
               숨긴 기사 및 기록 관리

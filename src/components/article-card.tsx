@@ -5,7 +5,6 @@ import {
   BookOpen,
   Bookmark,
   CheckCircle2,
-  Clock,
   Download,
   ExternalLink,
   FilterX,
@@ -22,6 +21,8 @@ import type { QuickExclusionInput } from '@/store/use-news-store';
 
 export interface ArticleCardProps {
   article: RankedArticle;
+  variant?: 'hero' | 'editorial';
+  heroBadgeLabel?: string;
   isLiked: boolean;
   isBookmarked: boolean;
   isRead: boolean;
@@ -38,26 +39,26 @@ export interface ArticleCardProps {
   onOpenOfflineReader?: (article: RankedArticle) => void;
 }
 
-const CATEGORY_META: Record<ArticleCategory, { label: string; className: string }> = {
+const CATEGORY_META: Record<ArticleCategory, { label: string; textClass: string }> = {
   general: {
     label: '종합',
-    className: 'bg-zinc-500/10 text-zinc-700 dark:bg-zinc-400/15 dark:text-zinc-300',
+    textClass: 'text-stone-600 dark:text-zinc-400',
   },
   tech: {
     label: '테크',
-    className: 'bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300',
+    textClass: 'text-sky-700 dark:text-sky-400',
   },
   science: {
     label: '과학',
-    className: 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300',
+    textClass: 'text-emerald-700 dark:text-emerald-400',
   },
   math: {
     label: '수학',
-    className: 'bg-violet-500/10 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300',
+    textClass: 'text-violet-700 dark:text-violet-400',
   },
   personalized: {
     label: '맞춤',
-    className: 'bg-amber-500/10 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
+    textClass: 'text-amber-700 dark:text-amber-400',
   },
 };
 
@@ -129,6 +130,8 @@ function isRedundantSummary(summary: string | undefined, title: string): boolean
 
 export function ArticleCard({
   article,
+  variant = 'editorial',
+  heroBadgeLabel = 'Top Briefing',
   isLiked,
   isBookmarked,
   isRead,
@@ -146,6 +149,7 @@ export function ArticleCard({
 }: ArticleCardProps) {
   const targetSelectId = useId();
   const phraseInputId = useId();
+  const isHero = variant === 'hero';
 
   const keywordOptions = useMemo(() => collectUniqueKeywords(article), [article]);
   const matchedExpressions = useMemo(() => collectMatchedExpressions(article), [article]);
@@ -174,8 +178,19 @@ export function ArticleCard({
   const categoryMeta = CATEGORY_META[article.category];
   const relativeTime = isHydrated ? formatRelativeTime(article.publishedAt) : '';
 
-  const thumbnailImg =
-    showThumbnail && safeImageUrl ? (
+  const handleLinkClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isOnline && onOpenOfflineReader) {
+      event.preventDefault();
+      onArticleClick(article);
+      onOpenOfflineReader(article);
+      return;
+    }
+    onArticleClick(article);
+  };
+
+  const renderThumbnail = (imgClassName: string, wrapperClassName: string) => {
+    if (!showThumbnail || !safeImageUrl) return null;
+    const img = (
       <>
         {/* Native <img> avoids configuring a wildcard next/image proxy for arbitrary external publisher domains. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -186,12 +201,37 @@ export function ArticleCard({
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailedImageUrl(safeImageUrl)}
-          className={`aspect-square w-20 object-cover sm:aspect-[4/3] sm:w-28 ${
-            safeUrl ? 'transition-transform duration-200 group-hover:scale-[1.03]' : ''
+          className={`${imgClassName} object-cover ${
+            safeUrl ? 'transition-transform duration-300 group-hover:scale-[1.03]' : ''
           }`}
         />
       </>
-    ) : null;
+    );
+
+    if (safeUrl) {
+      return (
+        <a
+          href={safeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleLinkClick}
+          tabIndex={-1}
+          aria-hidden="true"
+          className={`block overflow-hidden bg-stone-100 ring-1 ring-inset ring-black/6 dark:bg-zinc-800/80 dark:ring-white/10 ${wrapperClassName}`}
+        >
+          {img}
+        </a>
+      );
+    }
+
+    return (
+      <div
+        className={`overflow-hidden bg-stone-100 ring-1 ring-inset ring-black/6 dark:bg-zinc-800/80 dark:ring-white/10 ${wrapperClassName}`}
+      >
+        {img}
+      </div>
+    );
+  };
 
   const handleToggleExclude = () => {
     setIsExcludeOpen((prev) => {
@@ -219,190 +259,180 @@ export function ArticleCard({
     setExcludePhrase('');
   };
 
-  return (
-    <article
-      data-read={isRead ? 'true' : 'false'}
-      className={`@container group rounded-xl border px-3.5 py-3 transition-all sm:px-4 sm:py-3.5 ${
-        isRead
-          ? 'border-zinc-200/70 bg-zinc-50/70 hover:bg-white dark:border-zinc-800/60 dark:bg-zinc-900/35 dark:hover:bg-zinc-900/65'
-          : 'border-zinc-200/90 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-zinc-300 hover:shadow-xs dark:border-zinc-800/90 dark:bg-zinc-900/90 dark:hover:border-zinc-700'
-      }`}
-    >
-      {/* Compact single-line metadata row */}
-      <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span className="max-w-[140px] truncate font-semibold text-zinc-700 sm:max-w-none dark:text-zinc-300">
-          {article.sourceLabel}
-        </span>
-
-        <span
-          className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${categoryMeta.className}`}
-        >
-          {categoryMeta.label}
-        </span>
-
-        <span className="inline-flex items-center rounded bg-zinc-100 px-1 py-0.5 text-[10px] font-bold tracking-wide text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
-          {article.language === 'ko' ? 'KO' : 'EN'}
-        </span>
-
-        {article.originKeyword && !isKeywordExpression(article.originKeyword) && (
-          <span className="inline-flex items-center gap-0.5 rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
-            <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-            {article.originKeyword}
-          </span>
-        )}
-
-        {matchedExpressions.map((expr) => (
-          <button
-            key={normalizeKeyword(expr)}
-            type="button"
-            onClick={() => onKeywordClick(expr)}
-            className="inline-flex max-w-[220px] items-center gap-0.5 truncate rounded-md bg-violet-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 transition-colors hover:bg-violet-500/20 dark:bg-violet-400/20 dark:text-violet-200 dark:hover:bg-violet-400/30"
-          >
-            <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{expr}</span>
-          </button>
-        ))}
-
-        {isOfflineSaved && (
-          <span className="inline-flex items-center gap-0.5 rounded-md bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-400/20 dark:text-sky-300">
-            <BookOpen className="h-2.5 w-2.5" aria-hidden="true" />
-            오프라인
-          </span>
-        )}
-
-        {isRead && (
-          <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-            <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
-            조회됨
-          </span>
-        )}
-
-        {relativeTime && (
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">
-            <Clock className="h-3 w-3" aria-hidden="true" />
-            <time dateTime={article.publishedAt}>{relativeTime}</time>
-          </span>
-        )}
-      </div>
-
-      {/* Main content row: side-by-side thumbnail on BOTH mobile & desktop to maximize vertical density */}
-      <div className={showThumbnail ? 'flex items-start gap-3 sm:gap-4' : undefined}>
-        <div className={showThumbnail ? 'min-w-0 flex-1' : undefined}>
-          <h3
-            className={`text-[15px] leading-[1.38] font-bold tracking-[-0.01em] sm:text-[16px] ${
-              isRead ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-950 dark:text-zinc-50'
-            }`}
-          >
-            {safeUrl ? (
-              <a
-                href={safeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(event) => {
-                  if (!isOnline && onOpenOfflineReader) {
-                    event.preventDefault();
-                    onArticleClick(article);
-                    onOpenOfflineReader(article);
-                    return;
-                  }
-                  onArticleClick(article);
-                }}
-                className="inline transition-colors hover:text-indigo-600 dark:hover:text-indigo-300"
-              >
-                <span>{article.title}</span>
-                <ExternalLink
-                  className="ml-1 inline-block h-3 w-3 align-baseline text-zinc-400 transition-colors group-hover:text-indigo-500 dark:text-zinc-500 dark:group-hover:text-indigo-400"
-                  aria-hidden="true"
-                />
-              </a>
-            ) : (
-              <span>{article.title}</span>
-            )}
-          </h3>
-
-          {displaySummary && (
-            <p className="mt-1 line-clamp-2 text-[13px] leading-[1.5] text-zinc-600 dark:text-zinc-400">
-              {displaySummary}
-            </p>
+  const metadataRow = (
+    <div className="mb-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+      {isHero && (
+        <span className="mr-1 inline-flex items-center gap-1 rounded-full border border-indigo-200/80 bg-indigo-50/90 px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-indigo-700 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200">
+          <Sparkles className="h-3 w-3" aria-hidden="true" />
+          <span>{heroBadgeLabel}</span>
+          {article.interestScore > 0 && (
+            <span className="tabular-nums opacity-80">· {article.interestScore.toFixed(1)}</span>
           )}
-        </div>
-
-        {thumbnailImg &&
-          (safeUrl ? (
-            <a
-              href={safeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(event) => {
-                if (!isOnline && onOpenOfflineReader) {
-                  event.preventDefault();
-                  onArticleClick(article);
-                  onOpenOfflineReader(article);
-                  return;
-                }
-                onArticleClick(article);
-              }}
-              tabIndex={-1}
-              aria-hidden="true"
-              className="block shrink-0 overflow-hidden rounded-lg bg-zinc-100 ring-1 ring-inset ring-black/5 dark:bg-zinc-800 dark:ring-white/10"
-            >
-              {thumbnailImg}
-            </a>
-          ) : (
-            <div className="shrink-0 overflow-hidden rounded-lg bg-zinc-100 ring-1 ring-inset ring-black/5 dark:bg-zinc-800 dark:ring-white/10">
-              {thumbnailImg}
-            </div>
-          ))}
-      </div>
-
-      {/* Compact keyword pills */}
-      {keywordOptions.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {keywordOptions.slice(0, 6).map((keyword) => {
-            const matched = matchedNormalized.has(normalizeKeyword(keyword));
-            return (
-              <button
-                key={normalizeKeyword(keyword)}
-                type="button"
-                onClick={() => onKeywordClick(keyword)}
-                className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
-                  matched
-                    ? 'bg-indigo-500/12 text-indigo-700 hover:bg-indigo-500/20 dark:bg-indigo-400/20 dark:text-indigo-200 dark:hover:bg-indigo-400/30'
-                    : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/80 hover:text-zinc-900 dark:bg-zinc-800/90 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100'
-                }`}
-              >
-                #{keyword}
-              </button>
-            );
-          })}
-        </div>
+        </span>
       )}
 
-      {/* Sleek compact action bar */}
-      <footer className="mt-2.5 flex items-center gap-1 border-t border-zinc-100 pt-2 dark:border-zinc-800/70">
+      <span className="max-w-[160px] truncate font-semibold text-zinc-700 sm:max-w-none dark:text-zinc-300">
+        {article.sourceLabel}
+      </span>
+
+      <span aria-hidden="true" className="text-stone-300 dark:text-zinc-700">
+        ·
+      </span>
+
+      <span className={`font-semibold ${categoryMeta.textClass}`}>{categoryMeta.label}</span>
+
+      {article.language === 'en' && (
+        <>
+          <span aria-hidden="true" className="text-stone-300 dark:text-zinc-700">
+            ·
+          </span>
+          <span className="font-mono text-[11px] font-semibold text-stone-500 dark:text-zinc-400">
+            EN
+          </span>
+        </>
+      )}
+
+      {relativeTime && (
+        <>
+          <span aria-hidden="true" className="text-stone-300 dark:text-zinc-700">
+            ·
+          </span>
+          <time
+            dateTime={article.publishedAt}
+            className="tabular-nums text-stone-500 dark:text-zinc-500"
+          >
+            {relativeTime}
+          </time>
+        </>
+      )}
+
+      {article.originKeyword && !isKeywordExpression(article.originKeyword) && (
+        <span className="ml-0.5 inline-flex items-center gap-0.5 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
+          <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+          {article.originKeyword}
+        </span>
+      )}
+
+      {matchedExpressions.map((expr) => (
+        <button
+          key={normalizeKeyword(expr)}
+          type="button"
+          onClick={() => onKeywordClick(expr)}
+          className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-full border border-violet-200/80 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-700 transition-colors hover:bg-violet-500/20 dark:border-violet-400/25 dark:bg-violet-400/15 dark:text-violet-200 dark:hover:bg-violet-400/25"
+        >
+          <Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{expr}</span>
+        </button>
+      ))}
+
+      {isOfflineSaved && (
+        <span
+          title="오프라인 저장됨"
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-sky-400"
+        >
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-sky-500" aria-hidden="true" />
+          <span>오프라인</span>
+        </span>
+      )}
+
+      {isRead && (
+        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+          <span>조회됨</span>
+        </span>
+      )}
+    </div>
+  );
+
+  const headlineElement = (
+    <h3
+      className={`editorial-headline tracking-[-0.018em] ${
+        isHero
+          ? 'text-[1.25rem] leading-[1.32] font-extrabold sm:text-[1.45rem]'
+          : 'text-[1rem] leading-[1.4] font-bold sm:text-[1.0625rem]'
+      } ${isRead ? 'text-stone-500 dark:text-zinc-400' : 'text-zinc-950 dark:text-zinc-50'}`}
+    >
+      {safeUrl ? (
+        <a
+          href={safeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleLinkClick}
+          className="inline transition-colors hover:text-indigo-600 dark:hover:text-indigo-300"
+        >
+          <span>{article.title}</span>
+          <ExternalLink
+            className="ml-1 inline-block h-3 w-3 align-baseline text-stone-400 opacity-70 transition-colors group-hover:text-indigo-500 group-hover:opacity-100 dark:text-zinc-500 dark:group-hover:text-indigo-400"
+            aria-hidden="true"
+          />
+        </a>
+      ) : (
+        <span>{article.title}</span>
+      )}
+    </h3>
+  );
+
+  const summaryElement = displaySummary ? (
+    <p
+      className={`editorial-body text-stone-600 dark:text-zinc-400 ${
+        isHero
+          ? 'mt-2.5 line-clamp-3 text-[0.9rem] leading-[1.68]'
+          : 'mt-1.5 line-clamp-2 text-[0.84rem] leading-[1.6]'
+      }`}
+    >
+      {displaySummary}
+    </p>
+  ) : null;
+
+  const tagsAndActionsBar = (
+    <footer className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      {/* Minimal clean hashtag links (up to 4, no noisy grey boxes) */}
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        {keywordOptions.slice(0, 4).map((keyword) => {
+          const matched = matchedNormalized.has(normalizeKeyword(keyword));
+          return (
+            <button
+              key={normalizeKeyword(keyword)}
+              type="button"
+              onClick={() => onKeywordClick(keyword)}
+              className={`rounded text-xs transition-colors ${
+                matched
+                  ? 'font-semibold text-indigo-700 hover:underline dark:text-indigo-300'
+                  : 'font-medium text-stone-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+              }`}
+            >
+              #{keyword}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Calm editorial action controls (quiet at rest on desktop, full clarity on hover/active/touch) */}
+      <div className="flex flex-wrap items-center gap-0.5 sm:opacity-80 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         <button
           type="button"
           aria-pressed={isLiked}
+          title="좋아요 (+2.5)"
           onClick={() => onToggleLike(article)}
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors sm:text-xs ${
+          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
             isLiked
-              ? 'bg-rose-500/10 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300'
-              : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+              ? 'bg-rose-500/10 font-semibold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300'
+              : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
           }`}
         >
           <Heart className={`h-3.5 w-3.5 ${isLiked ? 'fill-current' : ''}`} aria-hidden="true" />
           <span>좋아요</span>
-          <span className="hidden tabular-nums text-[10px] opacity-70 sm:inline">+2.5</span>
         </button>
 
         <button
           type="button"
           aria-pressed={isBookmarked}
+          title="북마크 (+2.5)"
           onClick={() => onToggleBookmark(article)}
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors sm:text-xs ${
+          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
             isBookmarked
-              ? 'bg-amber-500/12 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
-              : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+              ? 'bg-amber-500/12 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300'
+              : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
           }`}
         >
           <Bookmark
@@ -410,17 +440,6 @@ export function ArticleCard({
             aria-hidden="true"
           />
           <span>북마크</span>
-          <span className="hidden tabular-nums text-[10px] opacity-70 sm:inline">+2.5</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onDismissArticle(article)}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 sm:text-xs dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-        >
-          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>관심 없음</span>
-          <span className="hidden tabular-nums text-[10px] opacity-70 sm:inline">-1.5</span>
         </button>
 
         {onOpenOfflineReader && onSaveOffline && (
@@ -439,10 +458,10 @@ export function ArticleCard({
                 ? '저장된 본문 오프라인 리더로 읽기'
                 : '오프라인에서 읽을 수 있도록 본문 저장'
             }
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-xs ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
               isOfflineSaved
-                ? 'bg-sky-500/12 text-sky-700 hover:bg-sky-500/20 dark:bg-sky-400/20 dark:text-sky-200 dark:hover:bg-sky-400/30'
-                : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                ? 'bg-sky-500/12 font-semibold text-sky-700 hover:bg-sky-500/20 dark:bg-sky-400/20 dark:text-sky-200 dark:hover:bg-sky-400/30'
+                : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
             }`}
           >
             {isSavingOffline ? (
@@ -458,81 +477,146 @@ export function ArticleCard({
 
         <button
           type="button"
+          title="관심 없음 (-1.5)"
+          onClick={() => onDismissArticle(article)}
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-stone-500 transition-colors hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+        >
+          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">관심 없음</span>
+        </button>
+
+        <button
+          type="button"
           aria-expanded={isExcludeOpen}
+          title="문구 제외 규칙 추가"
           onClick={handleToggleExclude}
-          className={`ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors sm:text-xs ${
+          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
             isExcludeOpen
               ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-              : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+              : 'text-stone-500 hover:bg-stone-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
           }`}
         >
           <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>문구 제외</span>
+          <span className="sr-only sm:not-sr-only">문구 제외</span>
         </button>
-      </footer>
+      </div>
+    </footer>
+  );
 
-      {isExcludeOpen && (
-        <form
-          onSubmit={handleApplyExclusion}
-          className="mt-2.5 flex flex-col gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 sm:flex-row sm:items-end dark:border-zinc-700/80 dark:bg-zinc-950/70"
+  const inlineExclusionForm = isExcludeOpen ? (
+    <form
+      onSubmit={handleApplyExclusion}
+      className="mt-3 flex flex-col gap-2 rounded-xl border border-stone-200/90 bg-white p-3 shadow-xs sm:flex-row sm:items-end dark:border-zinc-800 dark:bg-zinc-900"
+    >
+      <div className="sm:w-36">
+        <label
+          htmlFor={targetSelectId}
+          className="mb-1 block text-[11px] font-semibold text-stone-600 dark:text-zinc-400"
         >
-          <div className="sm:w-36">
-            <label
-              htmlFor={targetSelectId}
-              className="mb-1 block text-[11px] font-semibold text-zinc-600 dark:text-zinc-400"
-            >
-              대상 키워드
-            </label>
-            <select
-              id={targetSelectId}
-              value={targetKeyword}
-              onChange={(e) => setTargetKeyword(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-            >
-              {keywordOptions.map((kw) => (
-                <option key={normalizeKeyword(kw)} value={kw}>
-                  {kw}
-                </option>
-              ))}
-              <option value="">전체 기사</option>
-            </select>
-          </div>
+          대상 키워드
+        </label>
+        <select
+          id={targetSelectId}
+          value={targetKeyword}
+          onChange={(e) => setTargetKeyword(e.target.value)}
+          className="w-full rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 text-xs text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+        >
+          {keywordOptions.map((kw) => (
+            <option key={normalizeKeyword(kw)} value={kw}>
+              {kw}
+            </option>
+          ))}
+          <option value="">전체 기사</option>
+        </select>
+      </div>
 
-          <div className="min-w-0 flex-1">
-            <label
-              htmlFor={phraseInputId}
-              className="mb-1 block text-[11px] font-semibold text-zinc-600 dark:text-zinc-400"
-            >
-              제외할 문구
-            </label>
-            <input
-              id={phraseInputId}
-              type="text"
-              value={excludePhrase}
-              onChange={(e) => setExcludePhrase(e.target.value)}
-              placeholder="예: 주가, 광고, 속보"
-              className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-            />
-          </div>
+      <div className="min-w-0 flex-1">
+        <label
+          htmlFor={phraseInputId}
+          className="mb-1 block text-[11px] font-semibold text-stone-600 dark:text-zinc-400"
+        >
+          제외할 문구
+        </label>
+        <input
+          id={phraseInputId}
+          type="text"
+          value={excludePhrase}
+          onChange={(e) => setExcludePhrase(e.target.value)}
+          placeholder="예: 주가, 광고, 속보"
+          className="w-full rounded-lg border border-stone-300 bg-stone-50 px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-stone-400 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+        />
+      </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="submit"
-              disabled={excludePhrase.trim().length === 0}
-              className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300"
-            >
-              규칙 적용 & 숨기기
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsExcludeOpen(false)}
-              className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-            >
-              취소
-            </button>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="submit"
+          disabled={excludePhrase.trim().length === 0}
+          className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-300"
+        >
+          규칙 적용 &amp; 숨기기
+        </button>
+        <button
+          type="button"
+          onClick={() => setIsExcludeOpen(false)}
+          className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+        >
+          취소
+        </button>
+      </div>
+    </form>
+  ) : null;
+
+  if (isHero) {
+    return (
+      <article
+        data-read={isRead ? 'true' : 'false'}
+        className={`group transition-opacity ${isRead ? 'opacity-80 hover:opacity-100' : ''}`}
+      >
+        <div
+          className={
+            showThumbnail
+              ? 'grid grid-cols-1 items-center gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:gap-7'
+              : 'rounded-2xl border border-stone-200/80 bg-white/80 p-5 dark:border-zinc-800/80 dark:bg-zinc-900/50'
+          }
+        >
+          {showThumbnail && (
+            <div className="md:order-2">
+              {renderThumbnail('aspect-[16/10] w-full', 'rounded-2xl shadow-xs')}
+            </div>
+          )}
+
+          <div className="min-w-0 md:order-1">
+            {metadataRow}
+            {headlineElement}
+            {summaryElement}
+            {tagsAndActionsBar}
           </div>
-        </form>
-      )}
+        </div>
+        {inlineExclusionForm}
+      </article>
+    );
+  }
+
+  return (
+    <article
+      data-read={isRead ? 'true' : 'false'}
+      className={`group py-4 transition-opacity first:pt-2 ${
+        isRead ? 'opacity-75 hover:opacity-100' : ''
+      }`}
+    >
+      <div className={showThumbnail ? 'flex items-start gap-3.5 sm:gap-5' : undefined}>
+        <div className={showThumbnail ? 'min-w-0 flex-1' : undefined}>
+          {metadataRow}
+          {headlineElement}
+          {summaryElement}
+        </div>
+
+        {showThumbnail &&
+          renderThumbnail('aspect-square w-20 sm:aspect-[4/3] sm:w-32', 'mt-1 shrink-0 rounded-xl')}
+      </div>
+
+      {tagsAndActionsBar}
+      {inlineExclusionForm}
     </article>
   );
 }
