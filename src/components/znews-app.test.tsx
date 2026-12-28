@@ -1077,4 +1077,49 @@ describe('ZNewsApp', () => {
       expect(screen.queryByText('테스트 알림 메시지')).not.toBeInTheDocument();
     });
   });
+
+  it('pins header utility buttons (새로고침 to 관심사) on row 1 beside the zNews title with accessible labels', () => {
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: true,
+      isAuthenticated: false,
+      authResolved: true,
+    });
+
+    render(<ZNewsApp initialAuthEnabled={true} initialAuthenticated={false} />);
+
+    const mastheadRow = screen.getByTestId('header-masthead-row');
+    const utilityActions = screen.getByTestId('header-utility-actions');
+
+    expect(mastheadRow.className).toContain('grid');
+    expect(mastheadRow.className).not.toContain('flex-wrap');
+    expect(utilityActions.className).toContain('row-start-1');
+    expect(utilityActions.className).toContain('col-start-2');
+
+    // All utility buttons keep accessible labels even when compact icons are shown on narrow viewports
+    expect(within(utilityActions).getByRole('button', { name: '새로고침' })).toBeInTheDocument();
+    expect(within(utilityActions).getByRole('link', { name: '관리자' })).toBeInTheDocument();
+    expect(within(utilityActions).getByRole('button', { name: '로그인' })).toBeInTheDocument();
+    expect(within(utilityActions).getByRole('button', { name: /관심사/ })).toBeInTheDocument();
+  });
 });

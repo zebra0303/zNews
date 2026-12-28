@@ -121,9 +121,12 @@ export const HeaderBar = memo(function HeaderBar({
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200/90 bg-[#faf9f6]/92 backdrop-blur-xl dark:border-zinc-800/85 dark:bg-[#0b0c0f]/90">
       <div className="mx-auto max-w-[1320px] px-3.5 sm:px-6 lg:px-8">
-        {/* Tier 1: Editorial masthead + integrated search + utility actions */}
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        {/* Tier 1: Pin brand title and utility actions on row 1 across all viewports to avoid wasted header space */}
+        <div
+          data-testid="header-masthead-row"
+          className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-2 py-2.5 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-3"
+        >
+          <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
               className="group flex shrink-0 items-center gap-2 rounded-lg"
@@ -155,7 +158,7 @@ export const HeaderBar = memo(function HeaderBar({
           </div>
 
           {onSearchQueryChange && (
-            <div className="order-last w-full md:order-none md:w-auto md:max-w-md md:flex-1">
+            <div className="col-span-2 row-start-2 min-w-0 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:mx-auto lg:w-full lg:max-w-md">
               <div className="relative">
                 <label htmlFor={searchInputId} className="sr-only">
                   피드 내 기사 검색
@@ -201,16 +204,19 @@ export const HeaderBar = memo(function HeaderBar({
             </div>
           )}
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div
+            data-testid="header-utility-actions"
+            className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-1 sm:gap-1.5 lg:col-start-3"
+          >
             {canInstallPwa && onInstallPwa && (
               <button
                 type="button"
                 onClick={onInstallPwa}
                 title="홈 화면에 앱으로 설치"
-                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/90 px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
+                className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-emerald-200/90 bg-emerald-50/90 px-2 py-1 text-xs font-semibold whitespace-nowrap text-emerald-700 transition-colors hover:bg-emerald-100 sm:px-2.5 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25"
               >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">앱 설치</span>
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">앱 설치</span>
               </button>
             )}
 
@@ -219,22 +225,22 @@ export const HeaderBar = memo(function HeaderBar({
               onClick={onRefresh}
               disabled={isRefreshing || !isOnline}
               title={isOnline ? '새로고침' : '오프라인 상태에서는 새로고침할 수 없습니다'}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 py-1 text-xs font-medium whitespace-nowrap text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-700 dark:hover:bg-zinc-800"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                className={`h-3.5 w-3.5 shrink-0 ${isRefreshing ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span className="hidden sm:inline">새로고침</span>
+              <span className="sr-only sm:not-sr-only">새로고침</span>
             </button>
 
             <Link
               href="/admin"
               title="Top 30 / 필터 관리"
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400/50 dark:hover:text-indigo-300"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 py-1 text-xs font-medium whitespace-nowrap text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-indigo-400/50 dark:hover:text-indigo-300"
             >
-              <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>관리자</span>
+              <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="sr-only min-[420px]:not-sr-only">관리자</span>
             </Link>
 
             {authEnabled &&
@@ -243,29 +249,29 @@ export const HeaderBar = memo(function HeaderBar({
                   type="button"
                   onClick={onOpenLogin}
                   title="관리자 로그인"
-                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2 py-1 text-xs font-semibold whitespace-nowrap text-indigo-700 transition-colors hover:bg-indigo-100 sm:px-2.5 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
                 >
-                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>로그인</span>
+                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="sr-only min-[420px]:not-sr-only">로그인</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={onLogout}
                   title="로그아웃"
-                  className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-stone-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 py-1 text-xs font-medium whitespace-nowrap text-zinc-600 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:px-2.5 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
                 >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">로그아웃</span>
+                  <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="sr-only sm:not-sr-only">로그아웃</span>
                 </button>
               ))}
 
             <button
               type="button"
               onClick={onOpenMobileInterests}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 lg:hidden dark:bg-indigo-500 dark:hover:bg-indigo-400"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition-colors hover:bg-indigo-700 sm:px-2.5 lg:hidden dark:bg-indigo-500 dark:hover:bg-indigo-400"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="tabular-nums">관심사 ({interestCount})</span>
             </button>
           </div>
