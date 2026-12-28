@@ -128,10 +128,10 @@ export function OfflineReaderModal({
       ref={dialogRef}
       aria-labelledby={titleId}
       {...dialogProps}
-      className="znews-modal m-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden rounded-none border-0 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl sm:m-auto sm:h-auto sm:max-h-[90dvh] sm:w-[min(95vw,45rem)] sm:rounded-2xl sm:border sm:border-stone-200/90 dark:bg-[#111318] dark:text-zinc-100 sm:dark:border-zinc-800"
+      className="fixed top-0 right-0 bottom-0 left-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden rounded-none border-0 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl sm:inset-auto sm:m-auto sm:h-auto sm:max-h-[90vh] sm:w-[min(95vw,45rem)] sm:rounded-2xl sm:border sm:border-stone-200/90 dark:bg-[#111318] dark:text-zinc-100 sm:dark:border-zinc-800"
     >
       {targetArticle && (
-        <div className="flex h-full max-h-dvh flex-col sm:max-h-[90dvh]">
+        <div className="flex h-full flex-col sm:max-h-[90vh]">
           {/* Sticky reader toolbar with compact mobile spacing and full-bleed edge support */}
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-200/90 bg-white/92 px-3.5 py-2.5 backdrop-blur-md sm:px-4 sm:py-3 dark:border-zinc-800 dark:bg-[#0b0c0f]/85">
             <div className="flex min-w-0 items-center gap-1.5">

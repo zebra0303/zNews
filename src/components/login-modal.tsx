@@ -63,7 +63,7 @@ export function LoginModal({ isOpen, message, onLogin, onClose }: LoginModalProp
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       {...dialogProps}
-      className="znews-modal m-auto w-[min(92vw,400px)] rounded-2xl border border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl backdrop:bg-zinc-950/60 backdrop:backdrop-blur-xs dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
+      className="m-auto w-[min(92vw,400px)] rounded-2xl border border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl backdrop:bg-zinc-950/60 backdrop:backdrop-blur-xs dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
     >
       <div className="p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">

@@ -12,7 +12,8 @@ export interface MobileInterestDrawerProps extends InterestPanelProps {
 
 /**
  * Mobile/tablet thumb-friendly bottom sheet for the Interest leaderboard and settings.
- * Auto-closes after picking a keyword filter so the updated feed is immediately visible.
+ * Uses a full-viewport transparent dialog shell (fixed top/right/bottom/left-0 h-full)
+ * to avoid Android WebView top-layer dialog height collapse, and auto-closes after picking a filter.
  */
 export function MobileInterestDrawer({
   isOpen,
@@ -40,31 +41,39 @@ export function MobileInterestDrawer({
       ref={dialogRef}
       aria-labelledby={titleId}
       {...dialogProps}
-      className="znews-sheet fixed inset-x-0 top-auto bottom-0 m-0 max-h-[85dvh] w-full max-w-none overflow-hidden rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl sm:mx-auto sm:max-w-lg sm:border-x dark:border-zinc-800 dark:bg-[#0b0c0f] dark:text-zinc-100"
+      className="fixed top-0 right-0 bottom-0 left-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-zinc-900 dark:text-zinc-100"
     >
-      <div className="flex max-h-[85dvh] flex-col">
-        <div className="shrink-0 border-b border-stone-200/90 bg-[#faf9f6]/95 px-4 pt-2.5 pb-3 dark:border-zinc-800 dark:bg-[#0b0c0f]/95">
-          <div
-            aria-hidden="true"
-            className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-300 dark:bg-zinc-700"
-          />
-          <div className="flex items-center justify-between">
-            <h2 id={titleId} className="text-sm font-extrabold tracking-tight">
-              관심사 및 필터 설정
-            </h2>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="닫기"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-stone-600 transition-colors hover:bg-stone-200/70 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
+      <div
+        data-testid="interest-sheet-backdrop"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
+        className="flex h-full w-full flex-col justify-end"
+      >
+        <div className="flex max-h-[85%] w-full flex-col overflow-hidden rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] shadow-2xl sm:mx-auto sm:max-w-lg sm:border-x dark:border-zinc-800 dark:bg-[#0b0c0f]">
+          <div className="shrink-0 border-b border-stone-200/90 bg-[#faf9f6]/95 px-4 pt-2.5 pb-3 dark:border-zinc-800 dark:bg-[#0b0c0f]/95">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-300 dark:bg-zinc-700"
+            />
+            <div className="flex items-center justify-between">
+              <h2 id={titleId} className="text-sm font-extrabold tracking-tight">
+                관심사 및 필터 설정
+              </h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="닫기"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-stone-600 transition-colors hover:bg-stone-200/70 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="pb-safe min-h-0 flex-1 overflow-y-auto p-4">
-          <InterestPanel {...panelProps} onSelectKeywordFilter={handleSelectKeywordAndClose} />
+          <div className="pb-safe min-h-0 flex-1 overflow-y-auto p-4">
+            <InterestPanel {...panelProps} onSelectKeywordFilter={handleSelectKeywordAndClose} />
+          </div>
         </div>
       </div>
     </dialog>

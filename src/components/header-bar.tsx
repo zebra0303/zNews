@@ -599,91 +599,99 @@ export const HeaderBar = memo(function HeaderBar({
         </div>
       </header>
 
-      {/* Mobile Sort & Language Filter Bottom Sheet */}
+      {/* Mobile Sort & Language Filter Bottom Sheet: full-viewport transparent dialog shell prevents Android WebView top-layer collapse */}
       <dialog
         ref={filterDialogRef}
         aria-labelledby={filterSheetTitleId}
         {...filterDialogProps}
-        className="znews-sheet fixed inset-x-0 top-auto bottom-0 m-0 max-h-[80dvh] w-full max-w-none overflow-hidden rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
+        className="fixed top-0 right-0 bottom-0 left-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-zinc-900 dark:text-zinc-100"
       >
         {isFilterSheetOpen && (
-          <div className="pb-safe px-5 pt-2.5">
-            <div
-              aria-hidden="true"
-              className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 dark:bg-zinc-700"
-            />
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id={filterSheetTitleId} className="text-base font-extrabold tracking-tight">
-                정렬 · 언어 필터
-              </h2>
-              <button
-                type="button"
-                onClick={closeFilterSheet}
-                aria-label="필터 창 닫기"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-stone-600 transition-colors hover:bg-stone-200/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="space-y-4 pb-2">
-              <div>
-                <p className="mb-2 text-xs font-bold text-stone-600 dark:text-zinc-400">
-                  정렬 기준
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {SORT_OPTIONS.map((option) => {
-                    const active = selectedSortOrder === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          onSelectSortOrder(option.value);
-                          closeFilterSheet();
-                        }}
-                        className={cn(
-                          'min-h-11 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors',
-                          active
-                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs dark:border-indigo-500 dark:bg-indigo-500'
-                            : 'border-stone-200 bg-white text-zinc-800 hover:bg-stone-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200'
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
+          <div
+            data-testid="filter-sheet-backdrop"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) closeFilterSheet();
+            }}
+            className="flex h-full w-full flex-col justify-end"
+          >
+            <div className="pb-safe max-h-[85%] w-full overflow-y-auto rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] px-5 pt-2.5 shadow-2xl sm:mx-auto sm:max-w-lg sm:border-x dark:border-zinc-800 dark:bg-[#111318]">
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 dark:bg-zinc-700"
+              />
+              <div className="mb-4 flex items-center justify-between">
+                <h2 id={filterSheetTitleId} className="text-base font-extrabold tracking-tight">
+                  정렬 · 언어 필터
+                </h2>
+                <button
+                  type="button"
+                  onClick={closeFilterSheet}
+                  aria-label="필터 창 닫기"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-stone-600 transition-colors hover:bg-stone-200/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
 
-              <div>
-                <p className="mb-2 text-xs font-bold text-stone-600 dark:text-zinc-400">
-                  언어 필터
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {LANGUAGE_OPTIONS.map((option) => {
-                    const active = selectedLanguage === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          onSelectLanguage(option.value);
-                          closeFilterSheet();
-                        }}
-                        className={cn(
-                          'min-h-11 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors',
-                          active
-                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs dark:border-indigo-500 dark:bg-indigo-500'
-                            : 'border-stone-200 bg-white text-zinc-800 hover:bg-stone-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200'
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
+              <div className="space-y-4 pb-2">
+                <div>
+                  <p className="mb-2 text-xs font-bold text-stone-600 dark:text-zinc-400">
+                    정렬 기준
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SORT_OPTIONS.map((option) => {
+                      const active = selectedSortOrder === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            onSelectSortOrder(option.value);
+                            closeFilterSheet();
+                          }}
+                          className={cn(
+                            'min-h-11 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors',
+                            active
+                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs dark:border-indigo-500 dark:bg-indigo-500'
+                              : 'border-stone-200 bg-white text-zinc-800 hover:bg-stone-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200'
+                          )}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-bold text-stone-600 dark:text-zinc-400">
+                    언어 필터
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {LANGUAGE_OPTIONS.map((option) => {
+                      const active = selectedLanguage === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            onSelectLanguage(option.value);
+                            closeFilterSheet();
+                          }}
+                          className={cn(
+                            'min-h-11 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors',
+                            active
+                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs dark:border-indigo-500 dark:bg-indigo-500'
+                              : 'border-stone-200 bg-white text-zinc-800 hover:bg-stone-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200'
+                          )}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -691,121 +699,129 @@ export const HeaderBar = memo(function HeaderBar({
         )}
       </dialog>
 
-      {/* Mobile More Utilities Bottom Sheet */}
+      {/* Mobile More Utilities Bottom Sheet: full-viewport transparent dialog shell prevents Android WebView top-layer collapse */}
       <dialog
         ref={moreDialogRef}
         aria-labelledby={moreSheetTitleId}
         {...moreDialogProps}
-        className="znews-sheet fixed inset-x-0 top-auto bottom-0 m-0 max-h-[82dvh] w-full max-w-none overflow-hidden rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
+        className="fixed top-0 right-0 bottom-0 left-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden border-0 bg-transparent p-0 text-zinc-900 dark:text-zinc-100"
       >
         {isMoreMenuOpen && (
-          <div className="pb-safe px-5 pt-2.5">
-            <div
-              aria-hidden="true"
-              className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 dark:bg-zinc-700"
-            />
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id={moreSheetTitleId} className="text-base font-extrabold tracking-tight">
-                빠른 메뉴 · 외관 설정
-              </h2>
-              <button
-                type="button"
-                onClick={closeMoreMenu}
-                aria-label="더보기 창 닫기"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-stone-600 transition-colors hover:bg-stone-200/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="space-y-3 pb-2">
-              {onSelectThemeMode && (
-                <div className="rounded-2xl border border-stone-200/90 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
-                  <p className="mb-2 text-xs font-bold text-stone-600 dark:text-zinc-400">
-                    외관 모드
-                  </p>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {THEME_MODE_OPTIONS.map((mode) => {
-                      const active = themeMode === mode.id;
-                      const ModeIcon =
-                        mode.id === 'light' ? Sun : mode.id === 'dark' ? Moon : Monitor;
-                      return (
-                        <button
-                          key={mode.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            void onSelectThemeMode(mode.id);
-                            closeMoreMenu();
-                          }}
-                          className={cn(
-                            'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold transition-colors',
-                            active
-                              ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
-                              : 'border-stone-200 bg-stone-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200'
-                          )}
-                        >
-                          <ModeIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{mode.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <Link
-                href="/admin"
-                onClick={closeMoreMenu}
-                className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-stone-200/90 bg-white px-4 py-3 text-sm font-semibold text-zinc-900 transition-colors hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
-              >
-                <Settings2
-                  className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400"
-                  aria-hidden="true"
-                />
-                <span>관리자 대시보드 (Top 30 · 제외 필터 · 컬러 테마)</span>
-              </Link>
-
-              {canInstallPwa && onInstallPwa && (
+          <div
+            data-testid="more-sheet-backdrop"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) closeMoreMenu();
+            }}
+            className="flex h-full w-full flex-col justify-end"
+          >
+            <div className="pb-safe max-h-[85%] w-full overflow-y-auto rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] px-5 pt-2.5 shadow-2xl sm:mx-auto sm:max-w-lg sm:border-x dark:border-zinc-800 dark:bg-[#111318]">
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 dark:bg-zinc-700"
+              />
+              <div className="mb-4 flex items-center justify-between">
+                <h2 id={moreSheetTitleId} className="text-base font-extrabold tracking-tight">
+                  빠른 메뉴 · 외관 설정
+                </h2>
                 <button
                   type="button"
-                  onClick={() => {
-                    closeMoreMenu();
-                    onInstallPwa();
-                  }}
-                  className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/80 px-4 py-3 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200"
+                  onClick={closeMoreMenu}
+                  aria-label="더보기 창 닫기"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-stone-600 transition-colors hover:bg-stone-200/70 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
-                  <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-                  <span>홈 화면에 앱 설치</span>
+                  <X className="h-5 w-5" aria-hidden="true" />
                 </button>
-              )}
+              </div>
 
-              {authEnabled &&
-                (!isAuthenticated ? (
+              <div className="space-y-3 pb-2">
+                {onSelectThemeMode && (
+                  <div className="rounded-2xl border border-stone-200/90 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
+                    <p className="mb-2 text-xs font-bold text-stone-600 dark:text-zinc-400">
+                      외관 모드
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {THEME_MODE_OPTIONS.map((mode) => {
+                        const active = themeMode === mode.id;
+                        const ModeIcon =
+                          mode.id === 'light' ? Sun : mode.id === 'dark' ? Moon : Monitor;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              void onSelectThemeMode(mode.id);
+                              closeMoreMenu();
+                            }}
+                            className={cn(
+                              'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold transition-colors',
+                              active
+                                ? 'border-indigo-600 bg-indigo-600 text-white dark:border-indigo-500 dark:bg-indigo-500'
+                                : 'border-stone-200 bg-stone-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200'
+                            )}
+                          >
+                            <ModeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{mode.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <Link
+                  href="/admin"
+                  onClick={closeMoreMenu}
+                  className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-stone-200/90 bg-white px-4 py-3 text-sm font-semibold text-zinc-900 transition-colors hover:border-indigo-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                >
+                  <Settings2
+                    className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400"
+                    aria-hidden="true"
+                  />
+                  <span>관리자 대시보드 (Top 30 · 제외 필터 · 컬러 테마)</span>
+                </Link>
+
+                {canInstallPwa && onInstallPwa && (
                   <button
                     type="button"
                     onClick={() => {
                       closeMoreMenu();
-                      onOpenLogin?.();
+                      onInstallPwa();
                     }}
-                    className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/80 px-4 py-3 text-sm font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+                    className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/80 px-4 py-3 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200"
                   >
-                    <Lock className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-                    <span>관리자 로그인</span>
+                    <Download className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                    <span>홈 화면에 앱 설치</span>
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeMoreMenu();
-                      onLogout?.();
-                    }}
-                    className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-stone-200/90 bg-white px-4 py-3 text-sm font-semibold text-zinc-700 transition-colors hover:bg-stone-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
-                  >
-                    <LogOut className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-                    <span>로그아웃</span>
-                  </button>
-                ))}
+                )}
+
+                {authEnabled &&
+                  (!isAuthenticated ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMoreMenu();
+                        onOpenLogin?.();
+                      }}
+                      className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/80 px-4 py-3 text-sm font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+                    >
+                      <Lock className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                      <span>관리자 로그인</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMoreMenu();
+                        onLogout?.();
+                      }}
+                      className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-stone-200/90 bg-white px-4 py-3 text-sm font-semibold text-zinc-700 transition-colors hover:bg-stone-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                    >
+                      <LogOut className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                      <span>로그아웃</span>
+                    </button>
+                  ))}
+              </div>
             </div>
           </div>
         )}

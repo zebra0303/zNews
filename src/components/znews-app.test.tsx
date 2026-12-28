@@ -1175,11 +1175,26 @@ describe('ZNewsApp', () => {
     const filterHeading = await screen.findByText('정렬 · 언어 필터');
     const filterDialog = filterHeading.closest('dialog')!;
     expect(filterDialog).toHaveAttribute('open');
+    // Guard against Android WebView top-layer dialog collapse (must stay full-viewport without top-auto/dvh/opacity keyframes)
+    expect(filterDialog.className).toContain('fixed top-0 right-0 bottom-0 left-0');
+    expect(filterDialog.className).toContain('h-full');
+    expect(filterDialog.className).not.toContain('top-auto');
+    expect(filterDialog.className).not.toContain('dvh');
+    expect(filterDialog.className).not.toContain('znews-sheet');
 
-    fireEvent.click(within(filterDialog).getByRole('button', { name: '최신순' }));
+    // Tapping the transparent backdrop wrapper dismisses the bottom sheet
+    fireEvent.click(screen.getByTestId('filter-sheet-backdrop'));
+    await waitFor(() => {
+      expect(filterDialog).not.toHaveAttribute('open');
+    });
+
+    // Reopen and apply sort order selection
+    fireEvent.click(filterTrigger);
+    const reopenedFilterDialog = (await screen.findByText('정렬 · 언어 필터')).closest('dialog')!;
+    fireEvent.click(within(reopenedFilterDialog).getByRole('button', { name: '최신순' }));
     await waitFor(() => {
       expect(useNewsStore.getState().selectedSortOrder).toBe('latest');
-      expect(filterDialog).not.toHaveAttribute('open');
+      expect(reopenedFilterDialog).not.toHaveAttribute('open');
     });
 
     // 3. Mobile More sheet exposes quick appearance mode switching directly from the main feed
@@ -1187,6 +1202,10 @@ describe('ZNewsApp', () => {
     const moreHeading = await screen.findByText('빠른 메뉴 · 외관 설정');
     const moreDialog = moreHeading.closest('dialog')!;
     expect(moreDialog).toHaveAttribute('open');
+    expect(moreDialog.className).toContain('fixed top-0 right-0 bottom-0 left-0');
+    expect(moreDialog.className).not.toContain('top-auto');
+    expect(moreDialog.className).not.toContain('dvh');
+    expect(moreDialog.className).not.toContain('znews-sheet');
 
     fireEvent.click(within(moreDialog).getByRole('button', { name: '다크' }));
     await waitFor(() => {

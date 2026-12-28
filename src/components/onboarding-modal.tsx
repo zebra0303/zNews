@@ -180,10 +180,10 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       {...dialogProps}
-      className="znews-modal m-auto w-[min(94vw,36rem)] max-h-[92dvh] overflow-hidden rounded-2xl border border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
+      className="m-auto w-[min(94vw,36rem)] max-h-[90vh] overflow-hidden rounded-2xl border border-stone-200/90 bg-[#faf9f6] p-0 text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-[#111318] dark:text-zinc-100"
     >
       {/* Keep header and bottom CTA fixed while only the body scrolls on short mobile screens */}
-      <form onSubmit={(e) => void handleSubmit(e)} className="flex max-h-[92dvh] flex-col">
+      <form onSubmit={(e) => void handleSubmit(e)} className="flex max-h-[90vh] flex-col">
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-stone-200 px-5 py-4 sm:px-6 sm:py-5 dark:border-zinc-800">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
