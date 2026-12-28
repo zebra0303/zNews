@@ -6,6 +6,7 @@ import { LANGUAGE_COOKIE_NAME, SORT_ORDER_COOKIE_NAME } from '@/domain/preferenc
 import type { Article, DefaultFeedsResponse, SearchFeedsResponse } from '@/domain/types';
 import { DEFAULT_USER_SETTINGS } from '@/repositories/types';
 import { useNewsStore } from '@/store/use-news-store';
+import { useToastStore } from '@/store/use-toast-store';
 import { ZNewsApp } from './znews-app';
 
 const BASE_NOW = Date.parse('2026-12-20T03:00:00.000Z');
@@ -78,6 +79,7 @@ describe('ZNewsApp', () => {
 
   afterEach(() => {
     cleanup();
+    useToastStore.getState().clearToasts();
     vi.unstubAllGlobals();
   });
 
@@ -1034,5 +1036,45 @@ describe('ZNewsApp', () => {
     fireEvent.click(toggleBtn);
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
     expect(within(sidebar).getByLabelText('시간 감쇠 반감기 (H)')).toBeInTheDocument();
+  });
+
+  it('renders notifications via @zebra/core ToastContainer and allows dismissal', async () => {
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: true,
+    });
+
+    render(<ZNewsApp />);
+
+    useNewsStore.getState().showToast('테스트 알림 메시지', 'success');
+
+    expect(await screen.findByText('테스트 알림 메시지')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '알림 닫기' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('테스트 알림 메시지')).not.toBeInTheDocument();
+    });
   });
 });

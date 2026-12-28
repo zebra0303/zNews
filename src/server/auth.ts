@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createMemoryRateLimiter, extractClientIp } from '@zebra/core/server';
 import type { NextRequest, NextResponse } from 'next/server';
 
 export const SESSION_COOKIE_NAME = 'znews_session';
@@ -10,12 +11,13 @@ const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const RATE_LIMIT_MAX_FAILURES = 10;
 const MAX_RATE_LIMIT_KEYS = 1_000;
 
-interface RateLimitEntry {
-  count: number;
-  windowStart: number;
-}
-
-const loginFailuresByKey = new Map<string, RateLimitEntry>();
+// Use @zebra/core/server bounded rate limiter (allows max-1 failures before locking out on the Nth failure)
+const loginFailureLimiter = createMemoryRateLimiter({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: RATE_LIMIT_MAX_FAILURES - 1,
+  maxEntries: MAX_RATE_LIMIT_KEYS,
+});
+const loginBlockedUntil = new Map<string, number>();
 
 export type AuthEnv = Record<string, string | undefined>;
 
@@ -198,48 +200,47 @@ export function isSecureRequest(request: NextRequest): boolean {
   return request.nextUrl.protocol === 'https:';
 }
 
-export function getClientRateLimitKey(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  return forwarded || realIp || 'local';
+/**
+ * Extract client rate-limit key using @zebra/core/server extractClientIp.
+ * Proxy headers are only trusted when TRUST_PROXY=true to prevent X-Forwarded-For spoofing.
+ */
+export function getClientRateLimitKey(request: NextRequest, env: AuthEnv = process.env): string {
+  const trustProxy = env.TRUST_PROXY === 'true';
+  return extractClientIp(request.headers, 'local', trustProxy);
 }
 
 export function isLoginRateLimited(key: string, nowMs: number = Date.now()): boolean {
-  const entry = loginFailuresByKey.get(key);
-  if (!entry) return false;
-  if (nowMs - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
-    loginFailuresByKey.delete(key);
+  const blockedUntil = loginBlockedUntil.get(key);
+  if (blockedUntil === undefined) return false;
+  if (nowMs >= blockedUntil) {
+    loginBlockedUntil.delete(key);
     return false;
   }
-  return entry.count >= RATE_LIMIT_MAX_FAILURES;
+  return true;
 }
 
 export function recordLoginFailure(key: string, nowMs: number = Date.now()): void {
-  const entry = loginFailuresByKey.get(key);
-  if (!entry || nowMs - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
-    if (loginFailuresByKey.size >= MAX_RATE_LIMIT_KEYS) {
-      for (const [k, v] of loginFailuresByKey.entries()) {
-        if (nowMs - v.windowStart >= RATE_LIMIT_WINDOW_MS) {
-          loginFailuresByKey.delete(k);
-        }
+  const result = loginFailureLimiter.check(key, nowMs);
+  if (!result.allowed) {
+    if (loginBlockedUntil.size >= MAX_RATE_LIMIT_KEYS) {
+      for (const [k, until] of loginBlockedUntil.entries()) {
+        if (nowMs >= until) loginBlockedUntil.delete(k);
       }
-      if (loginFailuresByKey.size >= MAX_RATE_LIMIT_KEYS) {
-        const oldestKey = loginFailuresByKey.keys().next().value;
-        if (oldestKey !== undefined) {
-          loginFailuresByKey.delete(oldestKey);
-        }
+      if (loginBlockedUntil.size >= MAX_RATE_LIMIT_KEYS) {
+        const oldestKey = loginBlockedUntil.keys().next().value;
+        if (oldestKey !== undefined) loginBlockedUntil.delete(oldestKey);
       }
     }
-    loginFailuresByKey.set(key, { count: 1, windowStart: nowMs });
-    return;
+    loginBlockedUntil.set(key, result.resetAt);
   }
-  entry.count += 1;
 }
 
 export function clearLoginFailures(key: string): void {
-  loginFailuresByKey.delete(key);
+  loginFailureLimiter.reset(key);
+  loginBlockedUntil.delete(key);
 }
 
 export function resetLoginRateLimitsForTests(): void {
-  loginFailuresByKey.clear();
+  loginFailureLimiter.reset();
+  loginBlockedUntil.clear();
 }

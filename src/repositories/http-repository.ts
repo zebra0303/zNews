@@ -1,3 +1,4 @@
+import { ApiError, extractResponseError } from '@zebra/core';
 import type {
   BookmarkedArticle,
   ExclusionRule,
@@ -8,11 +9,10 @@ import type {
 } from '@/domain/types';
 import type { NewsRepository, NewsStateSnapshot } from './types';
 
-export class AuthRequiredError extends Error {
-  readonly status = 401;
-
+// Extend @zebra/core ApiError so auth errors interoperate with shared error guards
+export class AuthRequiredError extends ApiError {
   constructor(message = '관리자 로그인이 필요합니다.') {
-    super(message);
+    super(message, 401, { code: 'AUTH_REQUIRED' });
     this.name = 'AuthRequiredError';
   }
 }
@@ -29,7 +29,11 @@ export class HttpNewsRepository implements NewsRepository {
       cache: 'no-store',
     });
     if (!res.ok) {
-      throw new Error(`State load failed (HTTP ${res.status})`);
+      const { message, details } = await extractResponseError(
+        res,
+        `State load failed (HTTP ${res.status})`
+      );
+      throw new ApiError(message, res.status, details);
     }
     return (await res.json()) as NewsStateSnapshot;
   }
@@ -44,7 +48,11 @@ export class HttpNewsRepository implements NewsRepository {
       throw new AuthRequiredError();
     }
     if (!res.ok) {
-      throw new Error(`State mutation failed (HTTP ${res.status})`);
+      const { message, details } = await extractResponseError(
+        res,
+        `State mutation failed (HTTP ${res.status})`
+      );
+      throw new ApiError(message, res.status, details);
     }
     return (await res.json().catch(() => ({}))) as Record<string, unknown>;
   }

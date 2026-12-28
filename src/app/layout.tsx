@@ -1,8 +1,17 @@
 import type { Metadata, Viewport } from 'next';
+import localFont from 'next/font/local';
 import { PwaRegister } from '@/components/pwa-register';
 import { DEFAULT_COLOR_THEME, DEFAULT_THEME_MODE } from '@/domain/theme';
 import { getServerRepository } from '@/server/sqlite-repository';
 import './globals.css';
+
+// Self-host Pretendard Variable via next/font/local so offline PWA caches and Android WebView always render Pretendard
+const pretendard = localFont({
+  src: '../../node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2',
+  variable: '--font-pretendard',
+  display: 'swap',
+  weight: '45 920',
+});
 
 export const viewport: Viewport = {
   colorScheme: 'light dark',
@@ -43,8 +52,13 @@ export default async function RootLayout({
   }
 
   return (
-    <html lang="ko" data-color-theme={colorTheme} data-theme-mode={themeMode}>
-      <body className="min-h-dvh">
+    <html
+      lang="ko"
+      className={pretendard.variable}
+      data-color-theme={colorTheme}
+      data-theme-mode={themeMode}
+    >
+      <body className="min-h-dvh font-sans">
         <PwaRegister />
         {children}
       </body>

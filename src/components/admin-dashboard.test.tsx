@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KeywordScore } from '@/domain/types';
 import { DEFAULT_USER_SETTINGS } from '@/repositories/types';
 import { useNewsStore } from '@/store/use-news-store';
+import { useToastStore } from '@/store/use-toast-store';
 import { AdminDashboard } from './admin-dashboard';
 
 const mockPush = vi.fn();
@@ -98,11 +99,13 @@ describe('AdminDashboard', () => {
       })
     );
     await clearBackingRepository();
+    useToastStore.getState().clearToasts();
     resetStoreState();
   });
 
   afterEach(() => {
     cleanup();
+    useToastStore.getState().clearToasts();
     vi.unstubAllGlobals();
   });
 
@@ -194,13 +197,16 @@ describe('AdminDashboard', () => {
       expect(within(rulesList).getByText(/"주가"/)).toBeInTheDocument();
     });
 
-    const testTitleInput = screen.getByLabelText('테스트 기사 제목');
+    const exclusionSection = screen
+      .getByRole('heading', { name: '제외 필터 규칙' })
+      .closest('section')!;
+    const testTitleInput = within(exclusionSection).getByLabelText('테스트 기사 제목');
 
     fireEvent.change(testTitleInput, { target: { value: '애플 주가 급락' } });
-    expect(screen.getByRole('status')).toHaveTextContent('제외됨');
+    expect(within(exclusionSection).getByRole('status')).toHaveTextContent('제외됨');
 
     fireEvent.change(testTitleInput, { target: { value: '애플 M5 발표' } });
-    expect(screen.getByRole('status')).toHaveTextContent('통과');
+    expect(within(exclusionSection).getByRole('status')).toHaveTextContent('통과');
 
     const ruleItem = within(rulesList)
       .getByText(/"주가"/)
@@ -213,7 +219,7 @@ describe('AdminDashboard', () => {
     });
 
     fireEvent.change(testTitleInput, { target: { value: '애플 주가 급락' } });
-    expect(screen.getByRole('status')).toHaveTextContent('통과');
+    expect(within(exclusionSection).getByRole('status')).toHaveTextContent('통과');
   });
 
   it('reopens onboarding and navigates back to / when clicking the header shortcut', () => {
@@ -244,6 +250,33 @@ describe('AdminDashboard', () => {
     await waitFor(() => {
       expect(useNewsStore.getState().settings.themeMode).toBe('dark');
       expect(document.documentElement.dataset.themeMode).toBe('dark');
+    });
+  });
+
+  it('opens @zebra/core ConfirmModal before resetting history and displays toast feedback via ToastContainer', async () => {
+    await useNewsStore.getState().addManualKeyword('양자암호');
+    useToastStore.getState().clearToasts();
+
+    render(<AdminDashboard />);
+
+    fireEvent.click(screen.getByRole('button', { name: '관심 기록 초기화' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('관심 기록 초기화')).toBeInTheDocument();
+
+    // Cancelling preserves events
+    fireEvent.click(within(dialog).getByRole('button', { name: '취소' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(useNewsStore.getState().events.length).toBeGreaterThan(0);
+
+    // Confirming clears events and triggers @zebra/core ToastContainer status notice
+    fireEvent.click(screen.getByRole('button', { name: '관심 기록 초기화' }));
+    const confirmDialog = await screen.findByRole('dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '초기화 확인' }));
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().events).toHaveLength(0);
+      expect(screen.getByText('관심 기록이 초기화되었습니다.')).toBeInTheDocument();
     });
   });
 });

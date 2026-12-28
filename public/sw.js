@@ -1,5 +1,6 @@
 // zNews Progressive Web App Service Worker (10-year bounded caches)
-const SW_VERSION = 'znews-v2';
+// Bump cache version when self-hosted Pretendard font assets are added
+const SW_VERSION = 'znews-v3';
 const STATIC_CACHE = `${SW_VERSION}-static`;
 const PAGES_CACHE = `${SW_VERSION}-pages`;
 const API_CACHE = `${SW_VERSION}-api`;
@@ -124,7 +125,7 @@ async function handleNavigationRequest(request) {
     const cachedRoot = (await cache.match('/')) || (await caches.match('/'));
     if (cachedRoot) return cachedRoot;
     return new Response(
-      '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>zNews 오프라인</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#09090b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{max-width:360px;background:#18181b;border:1px solid #27272a;border-radius:16px;padding:24px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;line-height:1.6;margin:0 0 16px}button{background:#4f46e5;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer}</style></head><body><div class="card"><h1>오프라인 상태입니다</h1><p>아직 오프라인 캐시가 준비되지 않았습니다. 네트워크에 연결된 상태에서 한 번 접속하면 이후 오프라인에서도 피드와 저장된 기사를 읽을 수 있습니다.</p><button onclick="location.reload()">다시 시도</button></div></body></html>',
+      '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>zNews 오프라인</title><style>body{font-family:"Pretendard Variable",Pretendard,system-ui,-apple-system,sans-serif;background:#09090b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{max-width:360px;background:#18181b;border:1px solid #27272a;border-radius:16px;padding:24px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;line-height:1.6;margin:0 0 16px}button{background:#4f46e5;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer}</style></head><body><div class="card"><h1>오프라인 상태입니다</h1><p>아직 오프라인 캐시가 준비되지 않았습니다. 네트워크에 연결된 상태에서 한 번 접속하면 이후 오프라인에서도 피드와 저장된 기사를 읽을 수 있습니다.</p><button onclick="location.reload()">다시 시도</button></div></body></html>',
       { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
     );
   }

@@ -1,5 +1,6 @@
 'use client';
 
+import { cn } from '@zebra/core';
 import {
   Download,
   Loader2,
@@ -302,11 +303,12 @@ export const HeaderBar = memo(function HeaderBar({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onSelectCategory(option.value)}
-                  className={`relative shrink-0 snap-start px-2.5 py-2 text-xs tabular-nums transition-colors ${
+                  className={cn(
+                    'relative shrink-0 snap-start px-2.5 py-2 text-xs tabular-nums transition-colors',
                     active
                       ? 'font-bold text-zinc-950 dark:text-white'
                       : 'font-medium text-stone-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                  }`}
+                  )}
                 >
                   <span>{label}</span>
                   {active && (
@@ -334,11 +336,12 @@ export const HeaderBar = memo(function HeaderBar({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onSelectSortOrder(option.value)}
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all ${
+                    className={cn(
+                      'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all',
                       active
                         ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-700 dark:text-white'
                         : 'text-stone-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                    }`}
+                    )}
                   >
                     {option.label}
                   </button>
@@ -359,11 +362,12 @@ export const HeaderBar = memo(function HeaderBar({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onSelectLanguage(option.value)}
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all sm:px-2.5 ${
+                    className={cn(
+                      'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all sm:px-2.5',
                       active
                         ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-700 dark:text-white'
                         : 'text-stone-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                    }`}
+                    )}
                   >
                     {option.label}
                   </button>

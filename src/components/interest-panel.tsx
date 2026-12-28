@@ -1,5 +1,7 @@
 'use client';
 
+import { cn } from '@zebra/core';
+import { ConfirmModal } from '@zebra/core/client';
 import {
   ArrowRight,
   ChevronDown,
@@ -193,11 +195,12 @@ export const InterestPanel = memo(function InterestPanel({
               return (
                 <li
                   key={item.keyword}
-                  className={`group rounded-lg px-2 py-1.5 transition-colors ${
+                  className={cn(
+                    'group rounded-lg px-2 py-1.5 transition-colors',
                     isFiltered
                       ? 'bg-indigo-50/90 ring-1 ring-inset ring-indigo-200 dark:bg-indigo-500/15 dark:ring-indigo-400/35'
                       : 'hover:bg-stone-100/80 dark:hover:bg-zinc-900/80'
-                  }`}
+                  )}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <button
@@ -398,43 +401,30 @@ export const InterestPanel = memo(function InterestPanel({
               )}
 
               <div className="border-t border-stone-200/75 pt-2.5 dark:border-zinc-800">
-                {!confirmingReset ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingReset(true)}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-stone-500 transition-colors hover:bg-rose-50 hover:text-rose-700 dark:text-zinc-400 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    관심 기록 초기화
-                  </button>
-                ) : (
-                  <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-400/30 dark:bg-rose-500/10">
-                    <p className="text-[11px] leading-relaxed font-medium text-rose-800 dark:text-rose-200">
-                      북마크는 유지됩니다. 클릭·좋아요·감점 기록을 초기화할까요?
-                    </p>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleConfirmReset()}
-                        className="flex-1 rounded-lg bg-rose-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 dark:bg-rose-500 dark:hover:bg-rose-400"
-                      >
-                        초기화 확인
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingReset(false)}
-                        className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-                      >
-                        취소
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(true)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-stone-500 transition-colors hover:bg-rose-50 hover:text-rose-700 dark:text-zinc-400 dark:hover:bg-rose-500/10 dark:hover:text-rose-300"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  관심 기록 초기화
+                </button>
               </div>
             </div>
           </div>
         )}
       </section>
+
+      <ConfirmModal
+        isOpen={confirmingReset}
+        title="관심 기록 초기화"
+        message="북마크는 유지됩니다. 클릭·좋아요·감점 기록을 초기화할까요?"
+        confirmLabel="초기화 확인"
+        cancelLabel="취소"
+        variant="danger"
+        onConfirm={() => void handleConfirmReset()}
+        onCancel={() => setConfirmingReset(false)}
+      />
     </div>
   );
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import { cn } from '@zebra/core';
 import { Check, Monitor, Moon, Palette, Sun } from 'lucide-react';
 import { useId } from 'react';
 import {
@@ -62,11 +63,12 @@ export function ThemeSettingsSection({
                 type="button"
                 aria-pressed={active}
                 onClick={() => void onSelectThemeMode(mode.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all ${
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all',
                   active
                     ? 'bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white'
                     : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                }`}
+                )}
               >
                 <ModeIcon className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{mode.label}</span>
@@ -89,11 +91,12 @@ export function ThemeSettingsSection({
               type="button"
               aria-pressed={selected}
               onClick={() => void onSelectColorTheme(theme.id)}
-              className={`group flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all ${
+              className={cn(
+                'group flex flex-col items-start gap-2 rounded-xl border p-3 text-left transition-all',
                 selected
                   ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/40 dark:border-indigo-400 dark:bg-indigo-500/15 dark:ring-indigo-400/40'
                   : 'border-stone-200/90 bg-stone-50/60 hover:border-stone-300 hover:bg-white dark:border-zinc-800 dark:bg-zinc-950/40 dark:hover:border-zinc-700 dark:hover:bg-zinc-900'
-              }`}
+              )}
             >
               <div className="flex w-full items-center justify-between">
                 <span

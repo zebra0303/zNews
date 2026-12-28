@@ -1,3 +1,4 @@
+import { ApiError } from '@zebra/core';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { handleStateGet, handleStatePost } from '@/app/api/state/route';
 import type { Article } from '@/domain/types';
 import { SqliteNewsRepository } from '@/server/sqlite-repository';
-import { HttpNewsRepository } from './http-repository';
+import { AuthRequiredError, HttpNewsRepository } from './http-repository';
 
 const tempDirs: string[] = [];
 
@@ -98,6 +99,29 @@ describe('HttpNewsRepository + /api/state end-to-end cross-device sync', () => {
     // Invalid payload returns 400
     const badRes = await handleStatePost({ action: 'unknownAction' }, serverRepo);
     expect(badRes.status).toBe(400);
+
+    // AuthRequiredError and HTTP errors interoperate with @zebra/core ApiError
+    const unauthRepo = new HttpNewsRepository('/api/state', async () => {
+      return new Response(JSON.stringify({ error: '관리자 로그인이 필요합니다.' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    await expect(unauthRepo.clearEvents()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof AuthRequiredError && ApiError.isApiError(err) && err.status === 401
+    );
+
+    const serverErrRepo = new HttpNewsRepository('/api/state', async () => {
+      return new Response(JSON.stringify({ error: 'Database locked' }), {
+        status: 503,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    await expect(serverErrRepo.getStateSnapshot()).rejects.toSatisfy(
+      (err: unknown) =>
+        ApiError.isApiError(err) && err.status === 503 && err.message === 'Database locked'
+    );
 
     serverRepo.close();
   });

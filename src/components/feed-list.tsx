@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from '@zebra/core/client';
 import { memo, useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -79,35 +80,36 @@ const CATEGORY_HEADINGS: Record<FeedCategoryFilter, string> = {
   offline: '오프라인 저장함',
 };
 
+// Reuse @zebra/core/client Skeleton for consistent accessible loading states
 function FeedSkeleton() {
   return (
     <div className="space-y-6" aria-label="기사 불러오는 중">
-      <div className="animate-pulse border-b border-stone-200/90 pb-6 dark:border-zinc-800/80">
+      <div className="border-b border-stone-200/90 pb-6 dark:border-zinc-800/80">
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <div className="space-y-3">
-            <div className="h-4 w-36 rounded-full bg-stone-200 dark:bg-zinc-800" />
-            <div className="h-7 w-full rounded-md bg-stone-200 dark:bg-zinc-800" />
-            <div className="h-7 w-4/5 rounded-md bg-stone-200 dark:bg-zinc-800" />
+            <Skeleton className="h-4 w-36 rounded-full" />
+            <Skeleton className="h-7 w-full" />
+            <Skeleton className="h-7 w-4/5" />
             <div className="space-y-2 pt-1">
-              <div className="h-3.5 w-full rounded bg-stone-200/70 dark:bg-zinc-800/70" />
-              <div className="h-3.5 w-3/4 rounded bg-stone-200/70 dark:bg-zinc-800/70" />
+              <Skeleton className="h-3.5 w-full" />
+              <Skeleton className="h-3.5 w-3/4" />
             </div>
           </div>
-          <div className="aspect-[16/10] w-full rounded-2xl bg-stone-200/80 dark:bg-zinc-800/80" />
+          <Skeleton className="aspect-[16/10] w-full rounded-2xl" />
         </div>
       </div>
 
       <div className="divide-y divide-stone-200/80 dark:divide-zinc-800/70">
         {[0, 1, 2].map((idx) => (
-          <div key={idx} className="animate-pulse py-4">
+          <div key={idx} className="py-4">
             <div className="mb-2 flex gap-2">
-              <div className="h-3.5 w-24 rounded bg-stone-200 dark:bg-zinc-800" />
-              <div className="h-3.5 w-14 rounded bg-stone-200 dark:bg-zinc-800" />
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-3.5 w-14" />
             </div>
-            <div className="h-5 w-4/5 rounded bg-stone-200 dark:bg-zinc-800" />
+            <Skeleton className="h-5 w-4/5" />
             <div className="mt-2.5 space-y-1.5">
-              <div className="h-3.5 w-full rounded bg-stone-200/70 dark:bg-zinc-800/70" />
-              <div className="h-3.5 w-2/3 rounded bg-stone-200/70 dark:bg-zinc-800/70" />
+              <Skeleton className="h-3.5 w-full" />
+              <Skeleton className="h-3.5 w-2/3" />
             </div>
           </div>
         ))}

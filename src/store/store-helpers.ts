@@ -1,3 +1,4 @@
+import { generateId } from '@zebra/core';
 import { extractKeywords } from '@/domain/keywords/extractor';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import {
@@ -167,11 +168,11 @@ export function mapArticlesAcrossBuckets(
   };
 }
 
-export function createId(prefix: string, nowMs: number): string {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
-  }
-  return `${prefix}-${nowMs}-${Math.random().toString(36).slice(2, 10)}`;
+// Delegate ID generation to @zebra/core UUID v7 for consistent time-sortable IDs across zebra apps
+export function createId(prefix?: string, nowMs?: number): string {
+  void prefix;
+  void nowMs;
+  return generateId();
 }
 
 export function computeAffinityState(

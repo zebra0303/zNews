@@ -94,6 +94,14 @@ describe('isPublicHttpUrl', () => {
       'http://[64:ff9b::1]/',
       'http://[ff02::1]/',
       'http://[::ffff:127.0.0.1]/',
+      // Additional RFC 6890 / IPv6 special-purpose ranges enforced via @zebra/core/server
+      'http://192.0.2.1/',
+      'http://198.51.100.1/',
+      'http://203.0.113.1/',
+      'http://[2001:db8::1]/',
+      'http://[2001::1]/',
+      'http://[2002:7f00:1::1]/',
+      'http://[100::1]/',
     ];
     for (const url of blocked) {
       expect(isPublicHttpUrl(url), `expected ${url} to be blocked`).toBe(false);

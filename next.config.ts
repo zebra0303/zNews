@@ -2,6 +2,8 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Transpile @zebra/core workspace package cleanly across Next.js 16 App Router boundaries
+  transpilePackages: ['@zebra/core'],
   serverExternalPackages: ['node:sqlite'],
   async headers() {
     return [

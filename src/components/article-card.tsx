@@ -1,5 +1,6 @@
 'use client';
 
+import { cn } from '@zebra/core';
 import {
   Ban,
   BookOpen,
@@ -301,11 +302,13 @@ export const ArticleCard = memo(function ArticleCard({
 
   const headlineElement = (
     <h3
-      className={`editorial-headline tracking-[-0.018em] ${
+      className={cn(
+        'editorial-headline tracking-[-0.018em]',
         isHero
           ? 'text-[1.25rem] leading-[1.32] font-extrabold sm:text-[1.45rem]'
-          : 'text-[1rem] leading-[1.4] font-bold sm:text-[1.0625rem]'
-      } ${isRead ? 'text-stone-500 dark:text-zinc-400' : 'text-zinc-950 dark:text-zinc-50'}`}
+          : 'text-[1rem] leading-[1.4] font-bold sm:text-[1.0625rem]',
+        isRead ? 'text-stone-500 dark:text-zinc-400' : 'text-zinc-950 dark:text-zinc-50'
+      )}
     >
       {safeUrl ? (
         <a
@@ -329,11 +332,12 @@ export const ArticleCard = memo(function ArticleCard({
 
   const summaryElement = displaySummary ? (
     <p
-      className={`editorial-body text-stone-600 dark:text-zinc-400 ${
+      className={cn(
+        'editorial-body text-stone-600 dark:text-zinc-400',
         isHero
           ? 'mt-2.5 line-clamp-3 text-[0.9rem] leading-[1.68]'
           : 'mt-1.5 line-clamp-2 text-[0.84rem] leading-[1.6]'
-      }`}
+      )}
     >
       {displaySummary}
     </p>

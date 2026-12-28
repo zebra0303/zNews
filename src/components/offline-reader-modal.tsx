@@ -1,5 +1,6 @@
 'use client';
 
+import { cn } from '@zebra/core';
 import { BookOpen, Clock, Download, ExternalLink, Loader2, Trash2, WifiOff, X } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { Article, OfflineArticleRecord } from '@/domain/types';
@@ -123,11 +124,12 @@ export function OfflineReaderModal({
                     type="button"
                     aria-pressed={fontSize === size}
                     onClick={() => setFontSize(size)}
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                    className={cn(
+                      'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors',
                       fontSize === size
                         ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
                         : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                    }`}
+                    )}
                   >
                     {label}
                   </button>
@@ -226,7 +228,10 @@ export function OfflineReaderModal({
 
                 {paragraphs.length > 0 ? (
                   <div
-                    className={`editorial-body mt-5 max-w-[65ch] space-y-4 text-zinc-800 dark:text-zinc-200 ${FONT_SIZE_CLASSES[fontSize]}`}
+                    className={cn(
+                      'editorial-body mt-5 max-w-[65ch] space-y-4 font-sans tracking-[-0.01em] text-zinc-800 dark:text-zinc-200',
+                      FONT_SIZE_CLASSES[fontSize]
+                    )}
                   >
                     {paragraphs.map((paragraph, idx) => (
                       <p key={idx}>{paragraph}</p>

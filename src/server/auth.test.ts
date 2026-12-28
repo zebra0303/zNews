@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   attachSlidingSessionCookieIfNeeded,
+  clearLoginFailures,
   createSessionToken,
+  getClientRateLimitKey,
+  isLoginRateLimited,
   parseVerifiedSessionToken,
+  recordLoginFailure,
   resetLoginRateLimitsForTests,
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_SECONDS,
@@ -89,6 +93,43 @@ describe('server auth helpers', () => {
     const parsed = parseVerifiedSessionToken(refreshed?.value, tLater + 1000, env);
     expect(parsed?.issuedAt).toBe(tLater);
     expect(parsed?.expiresAt).toBe(tLater + SESSION_MAX_AGE_SECONDS * 1000);
+  });
+
+  it('extracts client IP safely with TRUST_PROXY guard and locks out on 10th login failure via @zebra/core limiter', () => {
+    const spoofedReq = new NextRequest('http://localhost/api/auth/login', {
+      headers: {
+        'x-forwarded-for': '203.0.113.9, 198.51.100.42',
+        'x-real-ip': '198.51.100.99',
+      },
+    });
+    // Without TRUST_PROXY=true, forwarded headers are ignored to prevent spoofing
+    expect(getClientRateLimitKey(spoofedReq, {})).toBe('local');
+    // With TRUST_PROXY=true, @zebra/core extractClientIp honors x-real-ip / rightmost hop
+    expect(getClientRateLimitKey(spoofedReq, { TRUST_PROXY: 'true' })).toBe('198.51.100.99');
+
+    const xffOnlyReq = new NextRequest('http://localhost/api/auth/login', {
+      headers: { 'x-forwarded-for': '1.2.3.4, 198.51.100.7' },
+    });
+    expect(getClientRateLimitKey(xffOnlyReq, { TRUST_PROXY: 'true' })).toBe('198.51.100.7');
+
+    const t0 = 1_800_000_000_000;
+    for (let i = 0; i < 9; i += 1) {
+      recordLoginFailure('198.51.100.7', t0 + i * 1000);
+      expect(isLoginRateLimited('198.51.100.7', t0 + i * 1000)).toBe(false);
+    }
+    // 10th failure triggers lockout within the 15-minute window
+    recordLoginFailure('198.51.100.7', t0 + 10_000);
+    expect(isLoginRateLimited('198.51.100.7', t0 + 11_000)).toBe(true);
+    // Lockout clears after window expiration
+    expect(isLoginRateLimited('198.51.100.7', t0 + 15 * 60 * 1000 + 1)).toBe(false);
+
+    // Explicit reset on valid login clears failure state immediately
+    for (let i = 0; i < 10; i += 1) {
+      recordLoginFailure('client-b', t0);
+    }
+    expect(isLoginRateLimited('client-b', t0)).toBe(true);
+    clearLoginFailures('client-b');
+    expect(isLoginRateLimited('client-b', t0)).toBe(false);
   });
 });
 

@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@zebra/core';
 import { create } from 'zustand';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import { isKeywordExpression, parseKeywordExpression } from '@/domain/keywords/query-expression';
@@ -41,6 +42,7 @@ import { createDefaultOfflineCache, type OfflineCacheStore } from '@/repositorie
 import { DEFAULT_USER_SETTINGS, type NewsRepository } from '@/repositories/types';
 import { computeRankedFeed, selectVisibleArticles } from './feed-selectors';
 import { createOfflineActions } from './offline-actions';
+import { useToastStore } from './use-toast-store';
 import {
   applyArticleEnrichPatch,
   buildExclusionRule,
@@ -79,6 +81,8 @@ export interface StoreDeps {
   offlineCache?: OfflineCacheStore;
   fetcher?: typeof fetch;
   now?: () => number;
+  /** Sync notifications to the shared @zebra/core toast store (defaults to true for the singleton store) */
+  syncToastStore?: boolean;
 }
 
 export interface NewsStoreState {
@@ -194,6 +198,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
   const now = deps.now ?? (() => Date.now());
   const offlineCache: OfflineCacheStore = deps.offlineCache ?? createDefaultOfflineCache();
   const hasRealOfflineStorage = deps.offlineCache !== undefined || typeof indexedDB !== 'undefined';
+  const syncToastStore = deps.syncToastStore ?? Object.keys(deps).length === 0;
 
   interface InFlightDynamicEntry {
     token: symbol;
@@ -254,6 +259,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
     const notify = (message: string, tone: ToastTone = 'info') => {
       toastSeq += 1;
       set({ toast: { id: toastSeq, message, tone } });
+      if (syncToastStore) {
+        useToastStore.getState().showToast(message, tone);
+      }
     };
 
     const persistOfflineStateSnapshot = () => {
@@ -522,6 +530,9 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
       clearToast() {
         set({ toast: null });
+        if (syncToastStore) {
+          useToastStore.getState().clearToasts();
+        }
       },
 
       hydrate() {
@@ -671,7 +682,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
           }
           set({
             isLoadingDefault: false,
-            defaultError: error instanceof Error ? error.message : 'Failed to load default feeds',
+            defaultError: getErrorMessage(error, 'Failed to load default feeds'),
           });
         }
       },

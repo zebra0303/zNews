@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorBoundary } from '@zebra/core/client';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import type {
@@ -412,107 +413,113 @@ export function ZNewsApp({
   );
 
   return (
-    <div className="min-h-dvh bg-[#faf9f6] text-zinc-900 dark:bg-[#0b0c0f] dark:text-zinc-100">
-      <HeaderBar
-        selectedCategory={selectedCategory}
-        selectedLanguage={effectiveLanguage}
-        selectedSortOrder={effectiveSortOrder}
-        searchQuery={searchQuery}
-        bookmarkCount={bookmarks.length}
-        offlineCount={offlineCount}
-        interestCount={keywordScores.length}
-        activeDynamicQueries={activeDynamicQueries}
-        isRefreshing={isLoadingDefault || activeDynamicQueries.length > 0}
-        isOnline={isOnline}
-        canInstallPwa={canInstallPwa}
-        onInstallPwa={handleInstallPwa}
-        onSelectCategory={setSelectedCategory}
-        onSelectLanguage={setSelectedLanguage}
-        onSelectSortOrder={setSelectedSortOrder}
-        onSearchQueryChange={setSearchQuery}
-        onRefresh={handleRefresh}
-        onOpenMobileInterests={handleOpenMobileInterests}
-        authEnabled={effectiveAuthEnabled}
-        isAuthenticated={effectiveAuthenticated}
-        onOpenLogin={handleOpenLogin}
-        onLogout={handleLogout}
-      />
+    <ErrorBoundary
+      title="뉴스 피드를 표시하는 중 문제가 발생했습니다"
+      description="일시적인 렌더링 오류가 발생했습니다. 아래 버튼을 눌러 다시 시도해 주세요."
+      retryLabel="다시 시도"
+    >
+      <div className="min-h-dvh bg-[#faf9f6] text-zinc-900 dark:bg-[#0b0c0f] dark:text-zinc-100">
+        <HeaderBar
+          selectedCategory={selectedCategory}
+          selectedLanguage={effectiveLanguage}
+          selectedSortOrder={effectiveSortOrder}
+          searchQuery={searchQuery}
+          bookmarkCount={bookmarks.length}
+          offlineCount={offlineCount}
+          interestCount={keywordScores.length}
+          activeDynamicQueries={activeDynamicQueries}
+          isRefreshing={isLoadingDefault || activeDynamicQueries.length > 0}
+          isOnline={isOnline}
+          canInstallPwa={canInstallPwa}
+          onInstallPwa={handleInstallPwa}
+          onSelectCategory={setSelectedCategory}
+          onSelectLanguage={setSelectedLanguage}
+          onSelectSortOrder={setSelectedSortOrder}
+          onSearchQueryChange={setSearchQuery}
+          onRefresh={handleRefresh}
+          onOpenMobileInterests={handleOpenMobileInterests}
+          authEnabled={effectiveAuthEnabled}
+          isAuthenticated={effectiveAuthenticated}
+          onOpenLogin={handleOpenLogin}
+          onLogout={handleLogout}
+        />
 
-      <main className="mx-auto max-w-[1320px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-10">
-          <FeedList
-            articles={visibleArticles}
-            sourceStatuses={sourceStatuses}
-            isLoadingDefault={isLoadingDefault}
-            defaultError={defaultError}
-            selectedCategory={selectedCategory}
-            selectedSortOrder={effectiveSortOrder}
-            activeKeywordFilter={activeKeywordFilter}
-            searchQuery={searchQuery}
-            isHydrated={isHydrated}
-            likedIds={likedIds}
-            bookmarkedIds={bookmarkedIds}
-            readIds={readIds}
-            offlineArticlesById={offlineArticlesById}
-            savingOfflineIds={savingOfflineIdSet}
-            isBatchSavingOffline={isBatchSavingOffline}
-            isOnline={isOnline}
-            onClearKeywordFilter={handleClearKeywordFilter}
-            onSearchQueryChange={setSearchQuery}
-            onRetry={handleRefresh}
-            onReopenOnboarding={reopenOnboarding}
-            onArticleClick={handleArticleClick}
-            onToggleLike={handleToggleLike}
-            onToggleBookmark={handleToggleBookmark}
-            onDismissArticle={handleDismissArticle}
-            onKeywordClick={handleKeywordClick}
-            onSaveOffline={handleSaveOffline}
-            onOpenOfflineReader={handleOpenOfflineReader}
-            onBatchSaveOffline={handleBatchSaveOffline}
-            onEnrichArticles={handleEnrichArticles}
-          />
+        <main className="mx-auto max-w-[1320px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-10">
+            <FeedList
+              articles={visibleArticles}
+              sourceStatuses={sourceStatuses}
+              isLoadingDefault={isLoadingDefault}
+              defaultError={defaultError}
+              selectedCategory={selectedCategory}
+              selectedSortOrder={effectiveSortOrder}
+              activeKeywordFilter={activeKeywordFilter}
+              searchQuery={searchQuery}
+              isHydrated={isHydrated}
+              likedIds={likedIds}
+              bookmarkedIds={bookmarkedIds}
+              readIds={readIds}
+              offlineArticlesById={offlineArticlesById}
+              savingOfflineIds={savingOfflineIdSet}
+              isBatchSavingOffline={isBatchSavingOffline}
+              isOnline={isOnline}
+              onClearKeywordFilter={handleClearKeywordFilter}
+              onSearchQueryChange={setSearchQuery}
+              onRetry={handleRefresh}
+              onReopenOnboarding={reopenOnboarding}
+              onArticleClick={handleArticleClick}
+              onToggleLike={handleToggleLike}
+              onToggleBookmark={handleToggleBookmark}
+              onDismissArticle={handleDismissArticle}
+              onKeywordClick={handleKeywordClick}
+              onSaveOffline={handleSaveOffline}
+              onOpenOfflineReader={handleOpenOfflineReader}
+              onBatchSaveOffline={handleBatchSaveOffline}
+              onEnrichArticles={handleEnrichArticles}
+            />
 
-          <aside
-            aria-label="관심사 및 설정"
-            className="hidden border-l border-stone-200/90 pl-7 lg:block dark:border-zinc-800/80"
-          >
-            <div className="sticky top-28 max-h-[calc(100dvh-8rem)] overflow-y-auto pr-1">
-              <InterestPanel {...sharedPanelProps} />
-            </div>
-          </aside>
-        </div>
-      </main>
+            <aside
+              aria-label="관심사 및 설정"
+              className="hidden border-l border-stone-200/90 pl-7 lg:block dark:border-zinc-800/80"
+            >
+              <div className="sticky top-28 max-h-[calc(100dvh-8rem)] overflow-y-auto pr-1">
+                <InterestPanel {...sharedPanelProps} />
+              </div>
+            </aside>
+          </div>
+        </main>
 
-      <MobileInterestDrawer
-        isOpen={isMobileDrawerOpen}
-        onClose={handleCloseMobileDrawer}
-        {...sharedPanelProps}
-      />
+        <MobileInterestDrawer
+          isOpen={isMobileDrawerOpen}
+          onClose={handleCloseMobileDrawer}
+          {...sharedPanelProps}
+        />
 
-      <OnboardingModal
-        isOpen={isOnboardingOpen}
-        onComplete={completeOnboarding}
-        onDismiss={handleOnboardingDismiss}
-      />
+        <OnboardingModal
+          isOpen={isOnboardingOpen}
+          onComplete={completeOnboarding}
+          onDismiss={handleOnboardingDismiss}
+        />
 
-      <LoginModal
-        isOpen={isLoginModalOpen}
-        message={loginModalMessage}
-        onLogin={login}
-        onClose={closeLoginModal}
-      />
+        <LoginModal
+          isOpen={isLoginModalOpen}
+          message={loginModalMessage}
+          onLogin={login}
+          onClose={closeLoginModal}
+        />
 
-      <OfflineReaderModal
-        article={readerArticle}
-        record={readerArticle ? (offlineArticlesById[readerArticle.id] ?? null) : null}
-        isLoading={readerArticle ? savingOfflineIdSet.has(readerArticle.id) : false}
-        isOnline={isOnline}
-        onClose={handleCloseReader}
-        onSaveOffline={handleSaveOffline}
-        onRemoveOffline={handleRemoveOffline}
-      />
+        <OfflineReaderModal
+          article={readerArticle}
+          record={readerArticle ? (offlineArticlesById[readerArticle.id] ?? null) : null}
+          isLoading={readerArticle ? savingOfflineIdSet.has(readerArticle.id) : false}
+          isOnline={isOnline}
+          onClose={handleCloseReader}
+          onSaveOffline={handleSaveOffline}
+          onRemoveOffline={handleRemoveOffline}
+        />
 
-      <StoreToastBanner />
-    </div>
+        <StoreToastBanner />
+      </div>
+    </ErrorBoundary>
   );
 }

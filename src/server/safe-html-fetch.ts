@@ -1,8 +1,13 @@
+import net from 'node:net';
+import { isPrivateOrReservedIp, safeFetch } from '@zebra/core/server';
 import { sanitizeHttpUrl } from '@/domain/url';
 
 const MAX_REDIRECT_HOPS = 4;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const DEFAULT_USER_AGENT = 'zNews/1.0 (+https://znews.zlog.pe.kr)';
+const MAX_PINNED_RESPONSE_BYTES = 4 * 1024 * 1024;
+// Capture native global fetch at module load to distinguish real runtime requests from mocked test spies
+const NATIVE_FETCH = globalThis.fetch;
 
 export interface FetchSafeHtmlOptions {
   url: string;
@@ -18,37 +23,9 @@ export interface FetchSafeHtmlResult {
   effectiveUrl: string;
 }
 
-function isPrivateIpv4(host: string): boolean {
-  const match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!match) return false;
-
-  const octets = match.slice(1).map(Number);
-  if (octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return true;
-
-  const [a, b, c] = octets;
-  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 0 && c === 0) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
-  return false;
-}
-
-function isPrivateIpv6(host: string): boolean {
-  if (!host.includes(':')) return false;
-  if (host === '::' || host === '::1') return true;
-  if (/^f[cd][0-9a-f]{2}(:|$)/.test(host)) return true;
-  if (/^fe[89ab][0-9a-f](:|$)/.test(host)) return true;
-  if (/^64:ff9b:/.test(host)) return true;
-  if (/^ff[0-9a-f]{2}:/.test(host)) return true;
-  if (host.startsWith('::ffff:')) return true;
-  return false;
-}
-
 /**
- * Validates that a URL is a public http/https URL, blocking localhost, internal TLDs, and private IP ranges.
+ * Validates that a URL is a public http/https URL, blocking localhost, internal TLDs,
+ * and all RFC 6890 / IPv6 private or reserved IP ranges via @zebra/core/server.
  */
 export function isPublicHttpUrl(rawUrl: string): boolean {
   const safe = sanitizeHttpUrl(rawUrl);
@@ -75,7 +52,7 @@ export function isPublicHttpUrl(rawUrl: string): boolean {
   ) {
     return false;
   }
-  if (isPrivateIpv4(host) || isPrivateIpv6(host)) {
+  if (net.isIP(host) !== 0 && isPrivateOrReservedIp(host)) {
     return false;
   }
   return true;
@@ -144,8 +121,14 @@ async function readBoundedHtmlStream(
   return html;
 }
 
+function isHtmlContentType(res: Response): boolean {
+  const contentType = (res.headers.get('content-type') ?? '').trim().toLowerCase();
+  return contentType.startsWith('text/html') || contentType.startsWith('application/xhtml+xml');
+}
+
 /**
- * Fetches an HTML document with SSRF protection across manual redirects (up to 4 hops),
+ * Fetches an HTML document with SSRF protection (DNS-pinned safeFetch from @zebra/core/server
+ * in production runtime, or validated manual redirect hops when a custom/mocked fetcher is used),
  * strict content-type filtering, timeout enforcement, and byte-bounded stream reading.
  */
 export async function fetchSafeHtml(
@@ -153,6 +136,38 @@ export async function fetchSafeHtml(
 ): Promise<FetchSafeHtmlResult | null> {
   if (!isPublicHttpUrl(options.url)) return null;
 
+  const headers = {
+    'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
+    Accept: 'text/html, application/xhtml+xml;q=0.9',
+  };
+
+  // Production path: delegate to @zebra/core/server safeFetch for DNS validation and IP pinning against DNS rebinding
+  if (!options.fetcher && globalThis.fetch === NATIVE_FETCH) {
+    try {
+      const res = await safeFetch(options.url, {
+        headers,
+        maxRedirects: MAX_REDIRECT_HOPS,
+        timeoutMs: options.timeoutMs,
+        maxResponseBytes: Math.max(options.maxBytes * 8, MAX_PINNED_RESPONSE_BYTES),
+        cache: 'no-store',
+      });
+      const effectiveUrl = res.url || options.url;
+      if (!isPublicHttpUrl(effectiveUrl) || !res.ok || !isHtmlContentType(res)) {
+        await res.body?.cancel().catch(() => undefined);
+        return null;
+      }
+      const html = await readBoundedHtmlStream(
+        res,
+        options.maxBytes,
+        options.stopAtHeadEnd ?? false
+      );
+      return { html, effectiveUrl };
+    } catch {
+      return null;
+    }
+  }
+
+  // Test/injected fetcher path: validate every manual redirect hop against isPublicHttpUrl
   const fetcher = options.fetcher ?? globalThis.fetch;
   const signal = AbortSignal.timeout(options.timeoutMs);
   let currentUrl = options.url;
@@ -160,10 +175,7 @@ export async function fetchSafeHtml(
   try {
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
       const res = await fetcher(currentUrl, {
-        headers: {
-          'User-Agent': options.userAgent ?? DEFAULT_USER_AGENT,
-          Accept: 'text/html, application/xhtml+xml;q=0.9',
-        },
+        headers,
         redirect: 'manual',
         signal,
         cache: 'no-store',
@@ -187,16 +199,7 @@ export async function fetchSafeHtml(
       }
 
       const effectiveUrl = res.url || currentUrl;
-      if (!isPublicHttpUrl(effectiveUrl) || !res.ok) {
-        await res.body?.cancel().catch(() => undefined);
-        return null;
-      }
-
-      const contentType = (res.headers.get('content-type') ?? '').trim().toLowerCase();
-      if (
-        !contentType.startsWith('text/html') &&
-        !contentType.startsWith('application/xhtml+xml')
-      ) {
+      if (!isPublicHttpUrl(effectiveUrl) || !res.ok || !isHtmlContentType(res)) {
         await res.body?.cancel().catch(() => undefined);
         return null;
       }
