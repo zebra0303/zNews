@@ -95,7 +95,7 @@ function FeedSkeleton() {
               <Skeleton className="h-3.5 w-3/4" />
             </div>
           </div>
-          <Skeleton className="aspect-[16/10] w-full rounded-2xl" />
+          <Skeleton className="aspect-[16/9] max-h-[176px] w-full rounded-2xl sm:aspect-[16/10] sm:max-h-none" />
         </div>
       </div>
 
@@ -189,14 +189,14 @@ export const FeedList = memo(function FeedList({
 
   return (
     <section aria-label="뉴스 피드" className="min-w-0 space-y-4 [overflow-anchor:none]">
-      {/* Subtle single-line editorial section bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 pb-2.5 dark:border-zinc-800/80">
+      {/* Subtle single-line editorial section bar with WCAG AA contrast */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 pb-2 dark:border-zinc-800/80">
         <div className="flex min-w-0 items-baseline gap-2.5">
-          <h1 className="text-xs font-extrabold tracking-wider text-stone-500 uppercase dark:text-zinc-400">
+          <h1 className="text-xs font-extrabold tracking-wider text-stone-600 uppercase dark:text-zinc-300">
             {trimmedSearch ? `"${trimmedSearch}" 검색 결과` : CATEGORY_HEADINGS[selectedCategory]}
           </h1>
           {!isLoadingDefault && (
-            <span className="text-xs font-medium tabular-nums text-stone-400 dark:text-zinc-500">
+            <span className="text-xs font-medium tabular-nums text-stone-500 dark:text-zinc-400">
               {articles.length}건
             </span>
           )}
@@ -370,7 +370,7 @@ export const FeedList = memo(function FeedList({
       ) : (
         <div className="[overflow-anchor:none]">
           {heroArticle && (
-            <div className="border-b border-stone-200/90 pb-6 dark:border-zinc-800/85">
+            <div className="border-b border-stone-200/90 pb-5 sm:pb-6 dark:border-zinc-800/85">
               <ArticleCard
                 key={heroArticle.id}
                 article={heroArticle}

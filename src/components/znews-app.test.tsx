@@ -1121,5 +1121,209 @@ describe('ZNewsApp', () => {
     expect(within(utilityActions).getByRole('link', { name: '관리자' })).toBeInTheDocument();
     expect(within(utilityActions).getByRole('button', { name: '로그인' })).toBeInTheDocument();
     expect(within(utilityActions).getByRole('button', { name: /관심사/ })).toBeInTheDocument();
+    expect(within(utilityActions).getByRole('button', { name: '검색 열기' })).toBeInTheDocument();
+    expect(within(utilityActions).getByRole('button', { name: '더보기 메뉴' })).toBeInTheDocument();
+  });
+
+  it('supports Option A mobile header interactions: on-demand search toggle, filter bottom sheet, and quick theme mode in more sheet', async () => {
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      readArticleIds: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true, themeMode: 'system' },
+      keywordScores: [],
+      negativeAffinities: {},
+      defaultArticles: [],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: true,
+    });
+
+    render(<ZNewsApp />);
+
+    // 1. Mobile search container starts collapsed on narrow viewports and toggles open cleanly
+    const searchContainer = screen.getByTestId('header-search-container');
+    expect(searchContainer.className).toContain('hidden');
+    fireEvent.click(screen.getByRole('button', { name: '검색 열기' }));
+    expect(searchContainer.className).toContain('block');
+    expect(screen.getByRole('button', { name: '검색 닫기' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    fireEvent.click(screen.getByRole('button', { name: '검색 닫기' }));
+    expect(searchContainer.className).toContain('hidden');
+
+    // 2. Compact mobile sort/language pill opens the Filter bottom sheet and applies selection
+    const filterTrigger = screen.getByRole('button', { name: /정렬 및 언어 필터/ });
+    fireEvent.click(filterTrigger);
+
+    const filterHeading = await screen.findByText('정렬 · 언어 필터');
+    const filterDialog = filterHeading.closest('dialog')!;
+    expect(filterDialog).toHaveAttribute('open');
+
+    fireEvent.click(within(filterDialog).getByRole('button', { name: '최신순' }));
+    await waitFor(() => {
+      expect(useNewsStore.getState().selectedSortOrder).toBe('latest');
+      expect(filterDialog).not.toHaveAttribute('open');
+    });
+
+    // 3. Mobile More sheet exposes quick appearance mode switching directly from the main feed
+    fireEvent.click(screen.getByRole('button', { name: '더보기 메뉴' }));
+    const moreHeading = await screen.findByText('빠른 메뉴 · 외관 설정');
+    const moreDialog = moreHeading.closest('dialog')!;
+    expect(moreDialog).toHaveAttribute('open');
+
+    fireEvent.click(within(moreDialog).getByRole('button', { name: '다크' }));
+    await waitFor(() => {
+      expect(useNewsStore.getState().settings.themeMode).toBe('dark');
+      expect(document.documentElement.dataset.themeMode).toBe('dark');
+      expect(moreDialog).not.toHaveAttribute('open');
+    });
+  });
+
+  it('auto-closes the mobile Interest bottom sheet immediately after picking a keyword filter and toggles card overflow menu', async () => {
+    const nowMs = Date.now();
+    const article = makeArticle({
+      id: 'mobile-ux-1',
+      title: '차세대 AI 반도체 아키텍처 브리핑',
+      keywords: ['AI반도체'],
+    });
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      readArticleIds: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [
+        {
+          keyword: 'ai반도체',
+          displayLabel: 'AI반도체',
+          score: 10.5,
+          rawEventCount: 3,
+          lastInteractedAt: nowMs,
+        },
+      ],
+      negativeAffinities: {},
+      defaultArticles: [article],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([article]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: true,
+    });
+
+    render(<ZNewsApp />);
+
+    // Open Interest bottom sheet and tap a keyword -> filter applies and sheet closes automatically
+    fireEvent.click(screen.getByRole('button', { name: /관심사/i }));
+    const drawerHeading = await screen.findByText('관심사 및 필터 설정');
+    const sheetDialog = drawerHeading.closest('dialog')!;
+    expect(sheetDialog).toHaveAttribute('open');
+
+    const keywordFilterBtn = within(sheetDialog).getByText('AI반도체').closest('button')!;
+    fireEvent.click(keywordFilterBtn);
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().activeKeywordFilter).toBe('ai반도체');
+      expect(sheetDialog).not.toHaveAttribute('open');
+    });
+
+    // Card mobile overflow trigger toggles aria-expanded cleanly
+    const card = screen.getByText('차세대 AI 반도체 아키텍처 브리핑').closest('article')!;
+    const moreBtn = within(card).getByRole('button', { name: '기사 더보기' });
+    expect(moreBtn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(moreBtn);
+    expect(moreBtn).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('persists Offline Reader font size in localStorage and exposes an accessible reading progress bar', async () => {
+    window.localStorage.removeItem('znews_reader_font_size');
+    const article = makeArticle({
+      id: 'reader-persist-1',
+      title: '오프라인 리더 설정 테스트 기사',
+      summary: '요약 텍스트',
+      keywords: ['AI'],
+    });
+
+    useNewsStore.setState({
+      isHydrated: true,
+      events: [],
+      readArticleIds: [],
+      bookmarks: [],
+      rules: [],
+      exclusionRules: [],
+      dismissedArticleIds: [],
+      settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
+      keywordScores: [],
+      negativeAffinities: {},
+      offlineArticlesById: {
+        'reader-persist-1': {
+          articleId: 'reader-persist-1',
+          article,
+          paragraphs: ['첫 번째 본문 문단입니다.', '두 번째 본문 문단입니다.'],
+          savedAt: BASE_NOW,
+          fallbackOnly: false,
+        },
+      },
+      savingOfflineIds: [],
+      isBatchSavingOffline: false,
+      defaultArticles: [article],
+      dynamicArticlesByKey: {},
+      sourceStatuses: makeDefaultResponse([article]).sourceStatuses,
+      isLoadingDefault: false,
+      defaultError: null,
+      activeDynamicQueries: [],
+      selectedCategory: 'all',
+      selectedLanguage: 'all',
+      selectedSortOrder: 'recommended',
+      activeKeywordFilter: null,
+      searchQuery: '',
+      showOnboardingOverride: false,
+      authEnabled: false,
+      isAuthenticated: true,
+      authResolved: true,
+    });
+
+    render(<ZNewsApp />);
+
+    const card = screen.getByText('오프라인 리더 설정 테스트 기사').closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: '리더' }));
+
+    const progressBar = await screen.findByRole('progressbar', { name: '기사 읽기 진행률' });
+    expect(progressBar).toHaveAttribute('aria-valuenow', '0');
+
+    const readerDialog = progressBar.closest('dialog')!;
+    const largeBtn = within(readerDialog).getByRole('button', { name: '크게' });
+    fireEvent.click(largeBtn);
+    expect(largeBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(window.localStorage.getItem('znews_reader_font_size')).toBe('lg');
   });
 });

@@ -123,8 +123,9 @@ export function ExclusionRulesSection({
 
   return (
     <section
+      id="admin-exclusions"
       aria-labelledby={headingId}
-      className="rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
+      className="scroll-mt-28 rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
     >
       <div className="border-b border-stone-200/75 pb-4 dark:border-zinc-800">
         <h2
@@ -153,6 +154,7 @@ export function ExclusionRulesSection({
               >
                 대상 키워드 (비워두면 전체 기사 적용)
               </label>
+              {/* 16px mobile inputs prevent iOS Safari focus auto-zoom */}
               <input
                 id={targetKeywordInputId}
                 type="text"
@@ -160,7 +162,7 @@ export function ExclusionRulesSection({
                 value={targetKeyword}
                 onChange={(e) => setTargetKeyword(e.target.value)}
                 placeholder="예: 애플 (선택)"
-                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400"
+                className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-stone-500 focus:border-indigo-500 focus:outline-none sm:min-h-8 sm:text-xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-indigo-400"
               />
               <datalist id={targetDatalistId}>
                 {topKeywords.map((item) => (
@@ -183,14 +185,14 @@ export function ExclusionRulesSection({
                 value={excludePhrase}
                 onChange={(e) => setExcludePhrase(e.target.value)}
                 placeholder="예: 주가, 사전예약, 광고"
-                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400"
+                className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-stone-500 focus:border-indigo-500 focus:outline-none sm:min-h-8 sm:text-xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-indigo-400"
               />
             </div>
 
             <button
               type="submit"
               disabled={!canAddRule}
-              className="inline-flex h-[34px] shrink-0 items-center justify-center gap-1 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 sm:h-[34px] sm:min-h-0 dark:bg-indigo-500 dark:hover:bg-indigo-400"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               규칙 추가
@@ -272,7 +274,7 @@ export function ExclusionRulesSection({
                 value={testTitle}
                 onChange={(e) => setTestTitle(e.target.value)}
                 placeholder="예: 애플 주가 급락"
-                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400"
+                className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-stone-500 focus:border-indigo-500 focus:outline-none sm:min-h-8 sm:text-xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-indigo-400"
               />
             </div>
 
@@ -289,7 +291,7 @@ export function ExclusionRulesSection({
                 value={testSummary}
                 onChange={(e) => setTestSummary(e.target.value)}
                 placeholder="예: 증권가 목표가 하향 조정"
-                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400"
+                className="min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-stone-500 focus:border-indigo-500 focus:outline-none sm:min-h-8 sm:text-xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-indigo-400"
               />
             </div>
 

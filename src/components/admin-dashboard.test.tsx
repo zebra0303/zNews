@@ -279,4 +279,31 @@ describe('AdminDashboard', () => {
       expect(screen.getByText('관심 기록이 초기화되었습니다.')).toBeInTheDocument();
     });
   });
+
+  it('renders mobile quick-jump navigation links matching all admin dashboard section anchors', () => {
+    render(<AdminDashboard />);
+
+    const jumpNav = screen.getByRole('navigation', { name: '관리자 섹션 바로가기' });
+    expect(within(jumpNav).getByRole('link', { name: 'Top 30 키워드' })).toHaveAttribute(
+      'href',
+      '#admin-keywords'
+    );
+    expect(within(jumpNav).getByRole('link', { name: '제외 규칙' })).toHaveAttribute(
+      'href',
+      '#admin-exclusions'
+    );
+    expect(within(jumpNav).getByRole('link', { name: '테마 · 외관' })).toHaveAttribute(
+      'href',
+      '#admin-theme'
+    );
+    expect(within(jumpNav).getByRole('link', { name: '알고리즘' })).toHaveAttribute(
+      'href',
+      '#admin-algorithm'
+    );
+
+    expect(document.getElementById('admin-keywords')).not.toBeNull();
+    expect(document.getElementById('admin-exclusions')).not.toBeNull();
+    expect(document.getElementById('admin-theme')).not.toBeNull();
+    expect(document.getElementById('admin-algorithm')).not.toBeNull();
+  });
 });

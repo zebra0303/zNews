@@ -1,6 +1,7 @@
 'use client';
 
 import { ErrorBoundary } from '@zebra/core/client';
+import { ArrowUp } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import type {
@@ -98,6 +99,7 @@ export function ZNewsApp({
   const muteKeyword = useNewsStore((s) => s.muteKeyword);
   const unmuteKeyword = useNewsStore((s) => s.unmuteKeyword);
   const setHalfLifeDays = useNewsStore((s) => s.setHalfLifeDays);
+  const setThemeMode = useNewsStore((s) => s.setThemeMode);
   const resetHistory = useNewsStore((s) => s.resetHistory);
   const setSelectedCategory = useNewsStore((s) => s.setSelectedCategory);
   const setSelectedLanguage = useNewsStore((s) => s.setSelectedLanguage);
@@ -109,9 +111,26 @@ export function ZNewsApp({
   const { canInstall: canInstallPwa, promptInstall } = usePwaInstallPrompt();
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [readerArticle, setReaderArticle] = useState<Article | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const lastSyncAtRef = useRef(0);
   const wasOfflineRef = useRef(false);
   const hasAutoPrefetchedRef = useRef(false);
+
+  // Show a subtle floating scroll-to-top button after deep scrolling on mobile web/PWA
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        setShowScrollTop(window.scrollY > 560);
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   useEffect(() => {
     if (initialAuthEnabled !== undefined) {
@@ -431,6 +450,8 @@ export function ZNewsApp({
           isRefreshing={isLoadingDefault || activeDynamicQueries.length > 0}
           isOnline={isOnline}
           canInstallPwa={canInstallPwa}
+          themeMode={settings.themeMode}
+          onSelectThemeMode={setThemeMode}
           onInstallPwa={handleInstallPwa}
           onSelectCategory={setSelectedCategory}
           onSelectLanguage={setSelectedLanguage}
@@ -517,6 +538,18 @@ export function ZNewsApp({
           onSaveOffline={handleSaveOffline}
           onRemoveOffline={handleRemoveOffline}
         />
+
+        {showScrollTop && (
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            aria-label="맨 위로 이동"
+            title="맨 위로 이동"
+            className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-stone-200/90 bg-white/95 text-zinc-800 shadow-lg backdrop-blur-md transition-transform hover:scale-105 hover:border-indigo-300 hover:text-indigo-700 active:scale-95 dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-100 dark:hover:border-indigo-400/60"
+          >
+            <ArrowUp className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
+        )}
 
         <StoreToastBanner />
       </div>

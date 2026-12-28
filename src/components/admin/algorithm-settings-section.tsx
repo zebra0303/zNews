@@ -46,7 +46,7 @@ export function AlgorithmSettingsSection({
   };
 
   return (
-    <section aria-labelledby={headingId}>
+    <section id="admin-algorithm" aria-labelledby={headingId} className="scroll-mt-28">
       <h2
         id={headingId}
         className="mb-3 text-base font-bold tracking-tight text-zinc-950 dark:text-white"

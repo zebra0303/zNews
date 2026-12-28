@@ -13,7 +13,11 @@ const pretendard = localFont({
   weight: '45 920',
 });
 
+// Enable edge-to-edge safe-area insets on mobile PWA and WebView viewports
 export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
   colorScheme: 'light dark',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#faf9f6' },

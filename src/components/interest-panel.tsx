@@ -130,10 +130,10 @@ export const InterestPanel = memo(function InterestPanel({
       <section>
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-baseline gap-2">
-            <h2 className="text-xs font-extrabold tracking-wider text-stone-500 uppercase dark:text-zinc-400">
+            <h2 className="text-xs font-extrabold tracking-wider text-stone-600 uppercase dark:text-zinc-300">
               관심 키워드 리더보드
             </h2>
-            <span className="text-xs font-semibold tabular-nums text-stone-400 dark:text-zinc-500">
+            <span className="text-xs font-semibold tabular-nums text-stone-500 dark:text-zinc-400">
               {keywordScores.length}개
             </span>
           </div>
@@ -150,6 +150,7 @@ export const InterestPanel = memo(function InterestPanel({
           <label htmlFor={manualInputId} className="sr-only">
             관심 키워드 추가
           </label>
+          {/* Use 16px text below sm to avoid iOS Safari auto-zoom while preserving compact sidebar sizing */}
           <input
             id={manualInputId}
             type="text"
@@ -157,13 +158,13 @@ export const InterestPanel = memo(function InterestPanel({
             onChange={(e) => setManualInput(e.target.value)}
             onKeyDown={handleManualKeyDown}
             placeholder="키워드 또는 조건식 추가"
-            className="min-w-0 flex-1 rounded-lg border border-stone-200/95 bg-white px-3 py-1.5 text-xs text-zinc-900 placeholder:text-stone-400 focus:border-indigo-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-400"
+            className="min-h-10 min-w-0 flex-1 rounded-xl border border-stone-200/95 bg-white px-3 py-2 text-base text-zinc-900 placeholder:text-stone-500 focus:border-indigo-500 focus:outline-none sm:min-h-8 sm:rounded-lg sm:py-1.5 sm:text-xs dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-indigo-400"
           />
           <button
             type="submit"
             disabled={!canSubmitManual}
             aria-label="키워드 추가"
-            className="inline-flex shrink-0 items-center justify-center rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-8 sm:min-w-8 sm:rounded-lg sm:px-2.5 sm:py-1.5 dark:bg-indigo-500 dark:hover:bg-indigo-400"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -206,9 +207,9 @@ export const InterestPanel = memo(function InterestPanel({
                     <button
                       type="button"
                       onClick={() => onSelectKeywordFilter(isFiltered ? null : item.displayLabel)}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 text-left sm:min-h-7"
                     >
-                      <span className="w-4 shrink-0 text-[11px] font-semibold tabular-nums text-stone-400 dark:text-zinc-500">
+                      <span className="w-4 shrink-0 text-[11px] font-semibold tabular-nums text-stone-500 dark:text-zinc-400">
                         {idx + 1}
                       </span>
                       <KeywordLabelBadge
@@ -220,7 +221,7 @@ export const InterestPanel = memo(function InterestPanel({
                         }`}
                       />
                       {isPinned && (
-                        <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                        <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
                           고정
                         </span>
                       )}
@@ -236,6 +237,7 @@ export const InterestPanel = memo(function InterestPanel({
                       <span className="min-w-8 text-right text-[11px] font-bold tabular-nums text-stone-600 dark:text-zinc-300">
                         {item.score.toFixed(1)}
                       </span>
+                      {/* Enlarged touch targets (36px mobile / 28px desktop) to meet WCAG touch sizing */}
                       <button
                         type="button"
                         onClick={() => void onTogglePinKeyword(item.keyword, item.displayLabel)}
@@ -243,16 +245,16 @@ export const InterestPanel = memo(function InterestPanel({
                           isPinned ? `${item.displayLabel} 고정 해제` : `${item.displayLabel} 고정`
                         }
                         title={isPinned ? '고정 해제' : '상단 고정'}
-                        className={`rounded p-1 transition-colors ${
+                        className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors sm:h-7 sm:w-7 ${
                           isPinned
                             ? 'text-amber-600 hover:bg-amber-500/15 dark:text-amber-300'
-                            : 'text-stone-400 opacity-70 hover:bg-stone-200/70 hover:text-zinc-800 hover:opacity-100 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+                            : 'text-stone-500 hover:bg-stone-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
                         }`}
                       >
                         {isPinned ? (
-                          <PinOff className="h-3 w-3" aria-hidden="true" />
+                          <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
                         ) : (
-                          <Pin className="h-3 w-3" aria-hidden="true" />
+                          <Pin className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
                       </button>
                       <button
@@ -260,9 +262,9 @@ export const InterestPanel = memo(function InterestPanel({
                         onClick={() => void onMuteKeyword(item.keyword, item.displayLabel)}
                         aria-label={`${item.displayLabel} 숨김`}
                         title="키워드 숨김"
-                        className="rounded p-1 text-stone-400 opacity-70 transition-colors hover:bg-stone-200/70 hover:text-zinc-800 hover:opacity-100 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-200/70 hover:text-zinc-900 sm:h-7 sm:w-7 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                       >
-                        <EyeOff className="h-3 w-3" aria-hidden="true" />
+                        <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>

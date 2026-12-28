@@ -31,8 +31,9 @@ export function ThemeSettingsSection({
 
   return (
     <section
+      id="admin-theme"
       aria-labelledby={headingId}
-      className="rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
+      className="scroll-mt-28 rounded-xl border border-stone-200/90 bg-white p-4 sm:p-5 dark:border-zinc-800/85 dark:bg-[#12141a]"
     >
       <div className="flex flex-col gap-3 border-b border-stone-200/75 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-zinc-800">
         <div>
