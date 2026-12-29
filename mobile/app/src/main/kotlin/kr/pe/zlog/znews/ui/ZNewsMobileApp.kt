@@ -69,6 +69,7 @@ fun ZNewsMobileApp(
   adBlockEnabled: Boolean,
   articleTextZoom: Int,
   isOnline: Boolean = true,
+  isBottomDockVisible: Boolean = true,
   onSelectTab: (AppTab) -> Unit,
   onToggleAdBlock: () -> Unit,
   onChangeArticleTextZoom: (Int) -> Unit,
@@ -81,7 +82,15 @@ fun ZNewsMobileApp(
   var lastBackPressAt by remember { mutableLongStateOf(0L) }
   var lastSwitchedToZNewsAt by remember { mutableLongStateOf(0L) }
 
-  val showBottomDock = !(currentTab == AppTab.ARTICLE_VIEWER && isImmersiveArticle && hasOpenedArticle)
+  val forceShowDock =
+    (currentTab == AppTab.ZNEWS && zNewsState.errorMessage != null) ||
+      (currentTab == AppTab.ARTICLE_VIEWER &&
+        (!hasOpenedArticle || articleState.errorMessage != null))
+  val showBottomDock = when {
+    currentTab == AppTab.ARTICLE_VIEWER && isImmersiveArticle && hasOpenedArticle -> false
+    forceShowDock -> true
+    else -> isBottomDockVisible
+  }
 
   BackHandler(enabled = true) {
     if (currentTab == AppTab.ARTICLE_VIEWER && isImmersiveArticle) {
@@ -145,43 +154,6 @@ fun ZNewsMobileApp(
     modifier = Modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    bottomBar = {
-      AnimatedVisibility(
-        visible = showBottomDock,
-        enter = slideInVertically(initialOffsetY = { it }),
-        exit = slideOutVertically(targetOffsetY = { it }),
-      ) {
-        CompactBottomDock(
-          currentTab = currentTab,
-          hasOpenedArticle = hasOpenedArticle,
-          onSelectZNews = {
-            if (currentTab == AppTab.ZNEWS) {
-              val now = SystemClock.elapsedRealtime()
-              if (now - lastSwitchedToZNewsAt >= ZNEWS_RETURN_SCROLL_TOP_GUARD_MS) {
-                zNewsWebView.evaluateJavascript(
-                  "window.scrollTo({ top: 0, behavior: 'smooth' });",
-                  null,
-                )
-              }
-            } else {
-              lastSwitchedToZNewsAt = SystemClock.elapsedRealtime()
-              isImmersiveArticle = false
-              onSelectTab(AppTab.ZNEWS)
-            }
-          },
-          onSelectArticle = {
-            if (currentTab == AppTab.ARTICLE_VIEWER) {
-              articleWebView.evaluateJavascript(
-                "window.scrollTo({ top: 0, behavior: 'smooth' });",
-                null,
-              )
-            } else {
-              onSelectTab(AppTab.ARTICLE_VIEWER)
-            }
-          },
-        )
-      }
-    },
   ) { innerPadding ->
     Box(
       modifier = Modifier
@@ -327,6 +299,46 @@ fun ZNewsMobileApp(
             )
           }
         }
+      }
+
+      // Overlay the bottom dock so hiding/showing on scroll never resizes either WebView.
+      AnimatedVisibility(
+        visible = showBottomDock,
+        enter = slideInVertically(initialOffsetY = { it }),
+        exit = slideOutVertically(targetOffsetY = { it }),
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .zIndex(2f),
+      ) {
+        CompactBottomDock(
+          currentTab = currentTab,
+          hasOpenedArticle = hasOpenedArticle,
+          onSelectZNews = {
+            if (currentTab == AppTab.ZNEWS) {
+              val now = SystemClock.elapsedRealtime()
+              if (now - lastSwitchedToZNewsAt >= ZNEWS_RETURN_SCROLL_TOP_GUARD_MS) {
+                zNewsWebView.evaluateJavascript(
+                  "window.scrollTo({ top: 0, behavior: 'smooth' });",
+                  null,
+                )
+              }
+            } else {
+              lastSwitchedToZNewsAt = SystemClock.elapsedRealtime()
+              isImmersiveArticle = false
+              onSelectTab(AppTab.ZNEWS)
+            }
+          },
+          onSelectArticle = {
+            if (currentTab == AppTab.ARTICLE_VIEWER) {
+              articleWebView.evaluateJavascript(
+                "window.scrollTo({ top: 0, behavior: 'smooth' });",
+                null,
+              )
+            } else {
+              onSelectTab(AppTab.ARTICLE_VIEWER)
+            }
+          },
+        )
       }
     }
   }

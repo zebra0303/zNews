@@ -2,6 +2,7 @@ package kr.pe.zlog.znews
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -19,7 +20,10 @@ import kr.pe.zlog.znews.prefs.AppPreferences
 import kr.pe.zlog.znews.routing.AppTab
 import kr.pe.zlog.znews.routing.MobileAuthCallbackResult
 import kr.pe.zlog.znews.routing.UrlRouter
+import kr.pe.zlog.znews.ui.BottomBarScrollController
 import kr.pe.zlog.znews.ui.ZNewsMobileApp
+import kr.pe.zlog.znews.ui.theme.AppColorTheme
+import kr.pe.zlog.znews.ui.theme.AppThemeMode
 import kr.pe.zlog.znews.ui.theme.ZNewsTheme
 import kr.pe.zlog.znews.webview.ScrollPositionTracker
 import kr.pe.zlog.znews.webview.WebViewFactory
@@ -30,6 +34,7 @@ class MainActivity : ComponentActivity() {
   private lateinit var preferences: AppPreferences
   private lateinit var networkMonitor: NetworkMonitor
   private val zNewsScrollTracker = ScrollPositionTracker()
+  private val bottomBarScrollController = BottomBarScrollController()
 
   private var zNewsWebView by mutableStateOf<WebView?>(null)
   private var articleWebView by mutableStateOf<WebView?>(null)
@@ -39,6 +44,9 @@ class MainActivity : ComponentActivity() {
   private var hasOpenedArticle by mutableStateOf(false)
   private var adBlockEnabled by mutableStateOf(AppPreferences.DEFAULT_AD_BLOCK_ENABLED)
   private var articleTextZoom by mutableIntStateOf(AppPreferences.DEFAULT_TEXT_ZOOM)
+  private var colorTheme by mutableStateOf(AppColorTheme.DEFAULT)
+  private var themeMode by mutableStateOf(AppThemeMode.DEFAULT)
+  private var isBottomDockVisible by mutableStateOf(true)
   private var zNewsState by mutableStateOf(WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL))
   private var articleState by mutableStateOf(WebViewPageState())
   private var pendingAuthNonce: String? = null
@@ -56,6 +64,8 @@ class MainActivity : ComponentActivity() {
     preferences = AppPreferences(this)
     adBlockEnabled = preferences.adBlockEnabled
     articleTextZoom = preferences.articleTextZoom
+    colorTheme = preferences.colorTheme
+    themeMode = preferences.themeMode
 
     isOnline = NetworkMonitor.isCurrentlyOnline(this)
     WebViewFactory.configureServiceWorkerSupport(isOnline)
@@ -108,7 +118,7 @@ class MainActivity : ComponentActivity() {
       val currentZNews = zNewsWebView
       val currentArticle = articleWebView
       if (currentZNews != null && currentArticle != null) {
-        ZNewsTheme {
+        ZNewsTheme(colorTheme = colorTheme, themeMode = themeMode) {
           ZNewsMobileApp(
             currentTab = currentTab,
             zNewsWebView = currentZNews,
@@ -119,6 +129,7 @@ class MainActivity : ComponentActivity() {
             adBlockEnabled = adBlockEnabled,
             articleTextZoom = articleTextZoom,
             isOnline = isOnline,
+            isBottomDockVisible = isBottomDockVisible,
             onSelectTab = { tab -> selectTab(tab) },
             onToggleAdBlock = {
               val next = !adBlockEnabled
@@ -175,10 +186,52 @@ class MainActivity : ComponentActivity() {
           loadUrl(articleUrl)
         }
         currentTab = AppTab.ARTICLE_VIEWER
+        showBottomDockAfterTransition()
       },
       onStartGoogleAuth = { startUrl -> launchGoogleAuth(startUrl) },
+      onThemeSynced = { rawColorTheme, rawThemeMode ->
+        applySyncedWebTheme(rawColorTheme, rawThemeMode)
+      },
+      onScrollChanged = { scrollY, oldScrollY ->
+        if (currentTab == AppTab.ZNEWS) {
+          handleActiveWebViewScroll(scrollY, oldScrollY)
+        }
+      },
+      onPageNavigationStarted = {
+        if (currentTab == AppTab.ZNEWS) {
+          showBottomDockAfterTransition()
+        }
+      },
       onRenderProcessGone = { recreateZNewsWebView() },
     )
+  }
+
+  private fun applySyncedWebTheme(rawColorTheme: String?, rawThemeMode: String?) {
+    val parsedColor = AppColorTheme.fromIdOrNull(rawColorTheme)
+    if (parsedColor != null && parsedColor != colorTheme) {
+      colorTheme = parsedColor
+      preferences.colorTheme = parsedColor
+    }
+    val parsedMode = AppThemeMode.fromIdOrNull(rawThemeMode)
+    if (parsedMode != null && parsedMode != themeMode) {
+      themeMode = parsedMode
+      preferences.themeMode = parsedMode
+    }
+  }
+
+  private fun handleActiveWebViewScroll(scrollY: Int, oldScrollY: Int) {
+    val nextVisible = bottomBarScrollController.onScrollChanged(
+      scrollY = scrollY,
+      oldScrollY = oldScrollY,
+      nowElapsedMs = SystemClock.elapsedRealtime(),
+    )
+    if (isBottomDockVisible != nextVisible) {
+      isBottomDockVisible = nextVisible
+    }
+  }
+
+  private fun showBottomDockAfterTransition() {
+    isBottomDockVisible = bottomBarScrollController.resetAndShow(SystemClock.elapsedRealtime())
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -217,7 +270,7 @@ class MainActivity : ComponentActivity() {
     awaitingExternalGoogleAuth = true
     authFlowPaused = false
     val authUrl = UrlRouter.buildAndroidGoogleAuthUrl(rawStartUrl, noncePair.challenge)
-    if (!MobileAuthHelper.launchCustomTab(this, authUrl)) {
+    if (!MobileAuthHelper.launchCustomTab(this, authUrl, themeMode)) {
       pendingAuthNonce = null
       preferences.clearPendingAuthNonce()
       awaitingExternalGoogleAuth = false
@@ -267,6 +320,16 @@ class MainActivity : ComponentActivity() {
       isOnline = { isOnline },
       onStateChanged = { nextState -> articleState = nextState },
       isAdBlockEnabled = { adBlockEnabled },
+      onScrollChanged = { scrollY, oldScrollY ->
+        if (currentTab == AppTab.ARTICLE_VIEWER) {
+          handleActiveWebViewScroll(scrollY, oldScrollY)
+        }
+      },
+      onPageNavigationStarted = {
+        if (currentTab == AppTab.ARTICLE_VIEWER) {
+          showBottomDockAfterTransition()
+        }
+      },
       onRenderProcessGone = { recreateArticleWebView() },
     )
   }
@@ -277,6 +340,7 @@ class MainActivity : ComponentActivity() {
       captureZNewsScrollPosition()
     }
     currentTab = nextTab
+    showBottomDockAfterTransition()
     if (nextTab == AppTab.ZNEWS) {
       restoreZNewsScrollPosition()
     }

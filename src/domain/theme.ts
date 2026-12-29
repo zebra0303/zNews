@@ -75,6 +75,10 @@ export function isValidThemeMode(value: unknown): value is ThemeMode {
   return typeof value === 'string' && VALID_THEME_MODES.has(value as ThemeMode);
 }
 
+interface AndroidThemeBridge {
+  onThemeChanged?: (colorTheme: string, themeMode: string) => void;
+}
+
 export function applyThemeToDocument(
   colorTheme: ColorThemeId = DEFAULT_COLOR_THEME,
   themeMode: ThemeMode = DEFAULT_THEME_MODE
@@ -83,4 +87,15 @@ export function applyThemeToDocument(
   const root = document.documentElement;
   root.dataset.colorTheme = colorTheme;
   root.dataset.themeMode = themeMode;
+
+  if (typeof window !== 'undefined') {
+    const bridge = (window as Window & { zNewsAndroid?: AndroidThemeBridge }).zNewsAndroid;
+    if (typeof bridge?.onThemeChanged === 'function') {
+      try {
+        bridge.onThemeChanged(colorTheme, themeMode);
+      } catch {
+        // Ignore native bridge invocation failures gracefully.
+      }
+    }
+  }
 }

@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.Message
 import androidx.core.net.toUri
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ServiceWorkerController
 import android.webkit.WebChromeClient
@@ -41,6 +42,33 @@ object WebViewFactory {
 
   private const val TRANSIENT_POPUP_TIMEOUT_MS = 5_000L
   private const val EARLY_COSMETIC_PROGRESS = 35
+  private const val THEME_BRIDGE_NAME = "zNewsAndroid"
+  private const val SYNC_THEME_FROM_DOM_JS =
+    "(function(){try{var d=document.documentElement.dataset;return (d.colorTheme||'')+'|'+(d.themeMode||'');}catch(e){return '';}})();"
+
+  internal fun parseSyncedThemeResult(rawJsResult: String?): Pair<String?, String?>? {
+    val cleaned = rawJsResult?.trim()?.trim('"') ?: return null
+    if (cleaned.isEmpty() || cleaned == "null" || cleaned == "undefined") return null
+    val parts = cleaned.split('|', limit = 2)
+    if (parts.size != 2) return null
+    val color = parts[0].trim().takeIf { it.isNotEmpty() }
+    val mode = parts[1].trim().takeIf { it.isNotEmpty() }
+    return if (color != null || mode != null) Pair(color, mode) else null
+  }
+
+  private class ZNewsThemeJsBridge(
+    private val mainHandler: Handler,
+    private val onThemeSynced: (colorThemeId: String?, themeModeId: String?) -> Unit,
+  ) {
+    @JavascriptInterface
+    fun onThemeChanged(colorTheme: String?, themeMode: String?) {
+      val safeColor = colorTheme?.trim()?.take(32)
+      val safeMode = themeMode?.trim()?.take(32)
+      mainHandler.post {
+        onThemeSynced(safeColor, safeMode)
+      }
+    }
+  }
 
   fun configureServiceWorkerSupport(isOnline: Boolean) {
     try {
@@ -66,15 +94,25 @@ object WebViewFactory {
     onStateChanged: (WebViewPageState) -> Unit,
     onOpenArticle: (String) -> Unit,
     onStartGoogleAuth: (String) -> Unit = {},
+    onThemeSynced: (colorThemeId: String?, themeModeId: String?) -> Unit = { _, _ -> },
+    onScrollChanged: (scrollY: Int, oldScrollY: Int) -> Unit = { _, _ -> },
+    onPageNavigationStarted: () -> Unit = {},
     onRenderProcessGone: () -> Unit = {},
   ): WebView {
     val webView = WebView(context)
+    val mainHandler = Handler(Looper.getMainLooper())
     configureBaseSettings(
       webView = webView,
       enableThirdPartyCookies = false,
       allowMixedContent = false,
       isOnline = isOnline(),
     )
+
+    // Exposed ONLY on trusted first-party zNewsWebView (external URLs are routed to articleWebView).
+    webView.addJavascriptInterface(ZNewsThemeJsBridge(mainHandler, onThemeSynced), THEME_BRIDGE_NAME)
+    webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+      onScrollChanged(scrollY, oldScrollY)
+    }
 
     attachCommonClients(
       context = context,
@@ -84,6 +122,15 @@ object WebViewFactory {
       onStateChanged = onStateChanged,
       isOnline = isOnline,
       flushCookiesOnZNewsFinish = true,
+      onZNewsPageFinished = { view ->
+        view.evaluateJavascript(SYNC_THEME_FROM_DOM_JS) { raw ->
+          val parsed = parseSyncedThemeResult(raw)
+          if (parsed != null) {
+            onThemeSynced(parsed.first, parsed.second)
+          }
+        }
+      },
+      onPageNavigationStarted = onPageNavigationStarted,
       onOverrideUrl = { targetUrl ->
         handleZNewsNavigation(context, targetUrl, onOpenArticle, onStartGoogleAuth)
       },
@@ -111,6 +158,8 @@ object WebViewFactory {
     isOnline: () -> Boolean = { true },
     onStateChanged: (WebViewPageState) -> Unit,
     isAdBlockEnabled: () -> Boolean = { true },
+    onScrollChanged: (scrollY: Int, oldScrollY: Int) -> Unit = { _, _ -> },
+    onPageNavigationStarted: () -> Unit = {},
     onRenderProcessGone: () -> Unit = {},
   ): WebView {
     val webView = WebView(context)
@@ -121,6 +170,9 @@ object WebViewFactory {
       isOnline = isOnline(),
     )
     webView.settings.textZoom = initialTextZoom
+    webView.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+      onScrollChanged(scrollY, oldScrollY)
+    }
 
     attachCommonClients(
       context = context,
@@ -131,6 +183,7 @@ object WebViewFactory {
       isOnline = isOnline,
       isAdBlockEnabled = isAdBlockEnabled,
       blockUnsolicitedPopups = true,
+      onPageNavigationStarted = onPageNavigationStarted,
       onOverrideUrl = { targetUrl ->
         when (UrlRouter.routeFromArticleViewer(targetUrl)) {
           ArticleRoute.KEEP_IN_ARTICLE_VIEWER -> false
@@ -168,6 +221,8 @@ object WebViewFactory {
     isAdBlockEnabled: () -> Boolean = { false },
     blockUnsolicitedPopups: Boolean = false,
     flushCookiesOnZNewsFinish: Boolean = false,
+    onZNewsPageFinished: ((WebView) -> Unit)? = null,
+    onPageNavigationStarted: () -> Unit = {},
     onOverrideUrl: (String) -> Boolean,
     onPopupUrl: (popupUrl: String, recordBlockedAd: () -> Unit) -> Unit,
     onRenderProcessGone: () -> Unit,
@@ -224,6 +279,7 @@ object WebViewFactory {
         pageGeneration.incrementAndGet()
         blockedCounter.set(0)
         cosmeticInjectedGeneration = -1
+        onPageNavigationStarted()
         publish { current ->
           val nextUrl = url ?: current.url
           val nextTitle = if (!url.isNullOrBlank() && url != current.url) {
@@ -248,6 +304,9 @@ object WebViewFactory {
         }
         if (flushCookiesOnZNewsFinish && UrlRouter.extractDisplayHost(url) == UrlRouter.ZNEWS_HOST) {
           CookieManager.getInstance().flush()
+          if (view != null) {
+            onZNewsPageFinished?.invoke(view)
+          }
         }
         publish {
           it.copy(

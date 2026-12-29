@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
+import kr.pe.zlog.znews.ui.theme.AppThemeMode
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -40,14 +41,24 @@ object MobileAuthHelper {
     return NoncePair(verifier = verifier, challenge = challenge)
   }
 
-  fun launchCustomTab(context: Context, url: String): Boolean {
+  fun launchCustomTab(
+    context: Context,
+    url: String,
+    themeMode: AppThemeMode = AppThemeMode.DEFAULT,
+  ): Boolean {
     val uri = url.toUri()
     return try {
       val customTabsPackage =
         CustomTabsClient.getPackageName(context, PREFERRED_CUSTOM_TABS_PACKAGES)
           ?: CustomTabsClient.getPackageName(context, null)
+      val colorScheme = when (themeMode) {
+        AppThemeMode.DARK -> CustomTabsIntent.COLOR_SCHEME_DARK
+        AppThemeMode.LIGHT -> CustomTabsIntent.COLOR_SCHEME_LIGHT
+        AppThemeMode.SYSTEM -> CustomTabsIntent.COLOR_SCHEME_SYSTEM
+      }
       val customTabsIntent = CustomTabsIntent.Builder()
         .setShowTitle(true)
+        .setColorScheme(colorScheme)
         .build()
       if (!customTabsPackage.isNullOrBlank()) {
         customTabsIntent.intent.setPackage(customTabsPackage)

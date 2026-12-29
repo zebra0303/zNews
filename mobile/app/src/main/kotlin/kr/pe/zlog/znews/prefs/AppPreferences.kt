@@ -3,6 +3,8 @@ package kr.pe.zlog.znews.prefs
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import kr.pe.zlog.znews.ui.theme.AppColorTheme
+import kr.pe.zlog.znews.ui.theme.AppThemeMode
 
 /**
  * Persists lightweight reader preferences (text zoom & ad-block toggle) across app restarts.
@@ -23,6 +25,18 @@ class AppPreferences(private val prefs: SharedPreferences) {
     get() = clampTextZoom(prefs.getInt(KEY_ARTICLE_TEXT_ZOOM, DEFAULT_TEXT_ZOOM))
     set(value) {
       prefs.edit { putInt(KEY_ARTICLE_TEXT_ZOOM, clampTextZoom(value)) }
+    }
+
+  var colorTheme: AppColorTheme
+    get() = AppColorTheme.fromId(prefs.getString(KEY_COLOR_THEME, AppColorTheme.DEFAULT.id))
+    set(value) {
+      prefs.edit { putString(KEY_COLOR_THEME, value.id) }
+    }
+
+  var themeMode: AppThemeMode
+    get() = AppThemeMode.fromId(prefs.getString(KEY_THEME_MODE, AppThemeMode.DEFAULT.id))
+    set(value) {
+      prefs.edit { putString(KEY_THEME_MODE, value.id) }
     }
 
   fun savePendingAuthNonce(verifier: String, nowMs: Long = System.currentTimeMillis()) {
@@ -50,6 +64,8 @@ class AppPreferences(private val prefs: SharedPreferences) {
     private const val PREFS_NAME = "znews_reader_prefs"
     private const val KEY_AD_BLOCK_ENABLED = "ad_block_enabled"
     private const val KEY_ARTICLE_TEXT_ZOOM = "article_text_zoom"
+    private const val KEY_COLOR_THEME = "color_theme"
+    private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_PENDING_AUTH_NONCE = "pending_auth_nonce"
     private const val KEY_PENDING_AUTH_NONCE_EXPIRES_AT = "pending_auth_nonce_expires_at"
 

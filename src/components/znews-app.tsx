@@ -484,7 +484,7 @@ export function ZNewsApp({ initialSortOrder, initialLanguage, initialUser }: ZNe
           </div>
         )}
 
-        <main className="mx-auto max-w-[1320px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <main className="mx-auto max-w-[1320px] px-3.5 pt-4 pb-20 sm:px-6 sm:py-6 lg:px-8">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-10">
             <FeedList
               articles={visibleArticles}

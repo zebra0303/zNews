@@ -1,6 +1,8 @@
 package kr.pe.zlog.znews.prefs
 
 import android.content.SharedPreferences
+import kr.pe.zlog.znews.ui.theme.AppColorTheme
+import kr.pe.zlog.znews.ui.theme.AppThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -47,6 +49,19 @@ class AppPreferencesTest {
     prefs.savePendingAuthNonce("verifier-clear", nowMs = t0)
     prefs.clearPendingAuthNonce()
     assertNull(prefs.consumePendingAuthNonce(nowMs = t0))
+  }
+
+  @Test
+  fun persistsSyncedColorThemeAndThemeMode() {
+    val prefs = AppPreferences(InMemorySharedPreferences())
+    assertEquals(AppColorTheme.DEFAULT, prefs.colorTheme)
+    assertEquals(AppThemeMode.DEFAULT, prefs.themeMode)
+
+    prefs.colorTheme = AppColorTheme.EMERALD
+    prefs.themeMode = AppThemeMode.DARK
+
+    assertEquals(AppColorTheme.EMERALD, prefs.colorTheme)
+    assertEquals(AppThemeMode.DARK, prefs.themeMode)
   }
 
   private class InMemorySharedPreferences : SharedPreferences {
