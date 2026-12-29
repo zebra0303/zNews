@@ -20,6 +20,9 @@ describe('AuthForm', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'zNews 로그인' })).toBeInTheDocument();
+    const identifierInput = screen.getByLabelText('아이디 또는 이메일');
+    expect(identifierInput).toHaveAttribute('placeholder', '아이디 또는 이메일 입력');
+    expect(identifierInput.getAttribute('placeholder')).not.toMatch(/madgf|zebra0303/i);
     expect(screen.getByRole('alert')).toHaveTextContent('7일간 활동이 없어 자동 로그아웃');
     expect(screen.getByText(/7일간 유지/)).toBeInTheDocument();
 

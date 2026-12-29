@@ -239,7 +239,7 @@ export function AuthForm({
                 autoCapitalize="none"
                 spellCheck={false}
                 autoFocus
-                placeholder="madgf 또는 zebra0303@gmail.com"
+                placeholder="아이디 또는 이메일 입력"
                 required
                 className="min-h-11 w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3.5 py-2.5 text-base text-zinc-950 placeholder:text-zinc-500 focus:border-indigo-500 focus:bg-white focus:outline-none sm:text-sm dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:border-indigo-400 dark:focus:bg-zinc-900"
               />
