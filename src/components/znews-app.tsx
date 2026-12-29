@@ -281,7 +281,7 @@ export function ZNewsApp({ initialSortOrder, initialLanguage, initialUser }: ZNe
   const mutedRules = useMemo(() => rules.filter((rule) => rule.status === 'muted'), [rules]);
 
   const effectiveUser = authResolved ? currentUser : (initialUser ?? currentUser);
-  const isOnboardingOpen = isHydrated && showOnboardingOverride;
+  const isOnboardingOpen = isHydrated && (!settings.onboardingCompleted || showOnboardingOverride);
 
   const handleOnboardingDismiss = useCallback(async () => {
     if (settings.onboardingCompleted) {

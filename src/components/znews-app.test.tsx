@@ -158,15 +158,7 @@ describe('ZNewsApp', () => {
 
     render(<ZNewsApp />);
 
-    // First-time users must see the all-category feed directly without a blocking onboarding modal
-    await waitFor(() => {
-      expect(screen.queryByText('관심 키워드로 맞춤 뉴스 시작하기')).not.toBeVisible();
-    });
-
-    // Users can still open the quick keyword setup modal on demand from the Interest Panel
-    fireEvent.click(screen.getByRole('button', { name: /알고리즘 · 제외 규칙 설정/ }));
-    fireEvent.click(screen.getByRole('button', { name: '관심 키워드 빠른 설정' }));
-
+    // First-time users (onboardingCompleted: false) see the starter keyword setup modal automatically
     const heading = await screen.findByText('관심 키워드로 맞춤 뉴스 시작하기');
     const dialog = heading.closest('dialog');
     expect(dialog).not.toBeNull();
