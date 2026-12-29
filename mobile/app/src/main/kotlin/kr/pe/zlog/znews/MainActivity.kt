@@ -1,5 +1,6 @@
 package kr.pe.zlog.znews
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -12,9 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kr.pe.zlog.znews.auth.MobileAuthHelper
 import kr.pe.zlog.znews.network.NetworkMonitor
 import kr.pe.zlog.znews.prefs.AppPreferences
 import kr.pe.zlog.znews.routing.AppTab
+import kr.pe.zlog.znews.routing.MobileAuthCallbackResult
 import kr.pe.zlog.znews.routing.UrlRouter
 import kr.pe.zlog.znews.ui.ZNewsMobileApp
 import kr.pe.zlog.znews.ui.theme.ZNewsTheme
@@ -38,10 +41,13 @@ class MainActivity : ComponentActivity() {
   private var articleTextZoom by mutableIntStateOf(AppPreferences.DEFAULT_TEXT_ZOOM)
   private var zNewsState by mutableStateOf(WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL))
   private var articleState by mutableStateOf(WebViewPageState())
+  private var pendingAuthNonce: String? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+
+    pendingAuthNonce = savedInstanceState?.getString(KEY_PENDING_AUTH_NONCE)
 
     preferences = AppPreferences(this)
     adBlockEnabled = preferences.adBlockEnabled
@@ -52,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     articleWebView = buildArticleWebView()
     zNewsWebView = buildZNewsWebView(UrlRouter.ZNEWS_HOME_URL)
+    handleAuthCallbackIntent(intent)
 
     networkMonitor = NetworkMonitor(this).also { monitor ->
       monitor.register { online ->
@@ -142,8 +149,56 @@ class MainActivity : ComponentActivity() {
         }
         currentTab = AppTab.ARTICLE_VIEWER
       },
+      onStartGoogleAuth = { startUrl -> launchGoogleAuth(startUrl) },
       onRenderProcessGone = { recreateZNewsWebView() },
     )
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    pendingAuthNonce?.let { outState.putString(KEY_PENDING_AUTH_NONCE, it) }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handleAuthCallbackIntent(intent)
+  }
+
+  private fun launchGoogleAuth(rawStartUrl: String) {
+    val noncePair = MobileAuthHelper.generateNoncePair()
+    pendingAuthNonce = noncePair.verifier
+    val authUrl = UrlRouter.buildAndroidGoogleAuthUrl(rawStartUrl, noncePair.challenge)
+    if (!MobileAuthHelper.launchCustomTab(this, authUrl)) {
+      pendingAuthNonce = null
+      zNewsWebView?.loadUrl(UrlRouter.buildLoginErrorUrl("google_failed"))
+    }
+  }
+
+  private fun handleAuthCallbackIntent(incomingIntent: Intent?) {
+    val result = UrlRouter.parseAuthCallbackUri(incomingIntent?.dataString) ?: return
+    incomingIntent?.data = null
+    currentTab = AppTab.ZNEWS
+
+    when (result) {
+      is MobileAuthCallbackResult.Success -> {
+        val nonce = pendingAuthNonce
+        pendingAuthNonce = null
+        if (nonce.isNullOrBlank()) {
+          zNewsWebView?.loadUrl(UrlRouter.buildLoginErrorUrl("google_state_invalid"))
+        } else {
+          zNewsWebView?.loadUrl(UrlRouter.buildMobileExchangeUrl(result.code, nonce))
+        }
+      }
+      is MobileAuthCallbackResult.Failure -> {
+        pendingAuthNonce = null
+        zNewsWebView?.loadUrl(UrlRouter.buildLoginErrorUrl(result.error))
+      }
+    }
+  }
+
+  companion object {
+    private const val KEY_PENDING_AUTH_NONCE = "pending_auth_nonce"
   }
 
   private fun buildArticleWebView(): WebView {

@@ -663,9 +663,44 @@ describe('SqliteNewsRepository', () => {
         repo.setCachedArticleMeta(id, { summary: `Summary ${i}`, status: 'ok' }, NOW);
       }
     }
-    const batch = repo.getCachedArticleMetaBatch(ids);
-    expect(batch.size).toBe(5);
-    expect(batch.get('chunk_art_200')?.summary).toBe('Summary 200');
+    expect(repo.getCachedArticleMetaBatch(ids).size).toBe(5);
+    expect(repo.getCachedArticleMetaBatch(ids).get('chunk_art_200')?.summary).toBe('Summary 200');
+    repo.close();
+  });
+
+  it('stores, consumes once, and expires mobile auth transfer codes', () => {
+    const { repo } = createTempRepo();
+    const user = seedUser(repo, 'mobile_user');
+    const now = 1_800_000_000_000;
+
+    repo.createAuthTransferCode({
+      codeHash: 'hash-valid',
+      userId: user.id,
+      nonceChallenge: 'challenge-123',
+      returnTo: '/admin',
+      nowMs: now,
+      ttlMs: 60_000,
+    });
+
+    const consumed = repo.consumeAuthTransferCode('hash-valid', now + 10_000);
+    expect(consumed).toEqual({
+      userId: user.id,
+      nonceChallenge: 'challenge-123',
+      returnTo: '/admin',
+    });
+    // Replay must return null
+    expect(repo.consumeAuthTransferCode('hash-valid', now + 11_000)).toBeNull();
+
+    // Expired code returns null and gets deleted
+    repo.createAuthTransferCode({
+      codeHash: 'hash-expired',
+      userId: user.id,
+      nonceChallenge: 'challenge-456',
+      returnTo: '/',
+      nowMs: now,
+      ttlMs: 1_000,
+    });
+    expect(repo.consumeAuthTransferCode('hash-expired', now + 2_000)).toBeNull();
     repo.close();
   });
 });

@@ -65,6 +65,7 @@ object WebViewFactory {
     isOnline: () -> Boolean = { true },
     onStateChanged: (WebViewPageState) -> Unit,
     onOpenArticle: (String) -> Unit,
+    onStartGoogleAuth: (String) -> Unit = {},
     onRenderProcessGone: () -> Unit = {},
   ): WebView {
     val webView = WebView(context)
@@ -82,10 +83,14 @@ object WebViewFactory {
       fallbackErrorMessage = "네트워크 연결을 확인해 주세요.",
       onStateChanged = onStateChanged,
       isOnline = isOnline,
-      onOverrideUrl = { targetUrl -> handleZNewsNavigation(context, targetUrl, onOpenArticle) },
+      flushCookiesOnZNewsFinish = true,
+      onOverrideUrl = { targetUrl ->
+        handleZNewsNavigation(context, targetUrl, onOpenArticle, onStartGoogleAuth)
+      },
       onPopupUrl = { popupUrl, _ ->
         when (UrlRouter.routeFromZNews(popupUrl)) {
           ZNewsRoute.KEEP_IN_ZNEWS -> webView.loadUrl(popupUrl)
+          ZNewsRoute.OPEN_GOOGLE_AUTH -> onStartGoogleAuth(popupUrl)
           ZNewsRoute.OPEN_IN_ARTICLE_VIEWER -> onOpenArticle(popupUrl)
           ZNewsRoute.OPEN_EXTERNAL_INTENT -> launchExternalIntent(context, popupUrl)
           ZNewsRoute.BLOCK -> Unit
@@ -160,6 +165,7 @@ object WebViewFactory {
     isOnline: () -> Boolean = { true },
     isAdBlockEnabled: () -> Boolean = { false },
     blockUnsolicitedPopups: Boolean = false,
+    flushCookiesOnZNewsFinish: Boolean = false,
     onOverrideUrl: (String) -> Boolean,
     onPopupUrl: (popupUrl: String, recordBlockedAd: () -> Unit) -> Unit,
     onRenderProcessGone: () -> Unit,
@@ -237,6 +243,9 @@ object WebViewFactory {
         if (isAdBlockEnabled()) {
           cosmeticInjectedGeneration = pageGeneration.get()
           view?.evaluateJavascript(AdBlockEngine.COSMETIC_CLEANUP_JS, null)
+        }
+        if (flushCookiesOnZNewsFinish && UrlRouter.extractDisplayHost(url) == UrlRouter.ZNEWS_HOST) {
+          CookieManager.getInstance().flush()
         }
         publish {
           it.copy(
@@ -334,9 +343,14 @@ object WebViewFactory {
     context: Context,
     targetUrl: String,
     onOpenArticle: (String) -> Unit,
+    onStartGoogleAuth: (String) -> Unit,
   ): Boolean {
     return when (UrlRouter.routeFromZNews(targetUrl)) {
       ZNewsRoute.KEEP_IN_ZNEWS -> false
+      ZNewsRoute.OPEN_GOOGLE_AUTH -> {
+        onStartGoogleAuth(targetUrl)
+        true
+      }
       ZNewsRoute.OPEN_IN_ARTICLE_VIEWER -> {
         onOpenArticle(targetUrl)
         true

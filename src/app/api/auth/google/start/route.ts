@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { sanitizeReturnTo } from '@/domain/auth';
 import { isSecureRequest, resolveAppOrigin } from '@/server/auth';
 import {
+  buildAndroidCallbackUrl,
   buildGoogleAuthorizationUrl,
   createSignedOAuthStateCookie,
   generateOAuthState,
@@ -9,15 +10,29 @@ import {
   getGoogleOAuthConfig,
   GOOGLE_OAUTH_COOKIE_MAX_AGE_SECONDS,
   GOOGLE_OAUTH_COOKIE_NAME,
+  isValidNonceChallenge,
+  type OAuthClientType,
 } from '@/server/google-oauth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   const origin = resolveAppOrigin(request);
+  const client: OAuthClientType =
+    request.nextUrl.searchParams.get('client') === 'android' ? 'android' : 'web';
+  const nonceChallenge = request.nextUrl.searchParams.get('nonce_challenge')?.trim();
+
   const config = getGoogleOAuthConfig();
   if (!config) {
-    return NextResponse.redirect(`${origin}/login?error=google_not_configured`);
+    const target =
+      client === 'android'
+        ? buildAndroidCallbackUrl({ error: 'google_not_configured' })
+        : `${origin}/login?error=google_not_configured`;
+    return NextResponse.redirect(target);
+  }
+
+  if (client === 'android' && !isValidNonceChallenge(nonceChallenge)) {
+    return NextResponse.redirect(buildAndroidCallbackUrl({ error: 'google_state_invalid' }));
   }
 
   const returnTo = sanitizeReturnTo(request.nextUrl.searchParams.get('next'));
@@ -36,6 +51,8 @@ export async function GET(request: NextRequest) {
     state,
     codeVerifier,
     returnTo,
+    client,
+    ...(client === 'android' ? { nonceChallenge } : {}),
   });
 
   const response = NextResponse.redirect(authUrl);

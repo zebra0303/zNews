@@ -54,20 +54,27 @@ copy_apk_to_nas() {
   local src_apk="$1"
   local dest_name="${2:-$(basename "$src_apk")}"
 
-  if [[ ! -d "$NAS_SHARE_MOUNT" ]]; then
-    echo "Notice: NAS volume not mounted at $NAS_SHARE_MOUNT (smb://iptimenas/Media). Skipping copy."
+  if [[ "${SKIP_NAS_COPY:-0}" == "1" ]]; then
+    echo "Notice: SKIP_NAS_COPY=1 set. Skipping NAS copy."
     return 0
+  fi
+
+  if [[ ! -d "$NAS_SHARE_MOUNT" ]]; then
+    echo "Error: Required NAS volume not mounted at $NAS_SHARE_MOUNT (smb://iptimenas/Media)." >&2
+    echo "Mount smb://iptimenas/Media and re-run, or pass SKIP_NAS_COPY=1 only for offline testing." >&2
+    return 1
   fi
 
   mkdir -p "$NAS_APK_DIR"
   local dest_path="$NAS_APK_DIR/$dest_name"
   local tmp_path="$NAS_APK_DIR/.${dest_name}.tmp.$$"
-  if cp -X "$src_apk" "$tmp_path" && mv -f "$tmp_path" "$dest_path"; then
-    echo "Copied APK to NAS: $dest_path (smb://iptimenas/Media/Utils/zNews/$dest_name)"
+  if cp -X "$src_apk" "$tmp_path" && mv -f "$tmp_path" "$dest_path" && cmp -s "$src_apk" "$dest_path"; then
+    echo "Copied & verified APK on NAS: $dest_path (smb://iptimenas/Media/Utils/zNews/$dest_name)"
     ls -lh "$dest_path"
   else
     rm -f "$tmp_path" 2>/dev/null || true
-    echo "Warning: Failed to copy APK to $dest_path" >&2
+    echo "Error: Failed to copy or verify APK at $dest_path" >&2
+    return 1
   fi
 }
 

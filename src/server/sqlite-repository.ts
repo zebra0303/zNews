@@ -267,6 +267,16 @@ const AUTH_TABLES_DDL = `
   );
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+  CREATE TABLE IF NOT EXISTS auth_transfer_codes (
+    code_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    nonce_challenge TEXT NOT NULL,
+    return_to TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_auth_transfer_codes_expires ON auth_transfer_codes(expires_at);
 `;
 
 const SHARED_CACHE_TABLES_DDL = `
@@ -1559,6 +1569,74 @@ export class SqliteNewsRepository {
     return Number(res.changes ?? 0);
   }
 
+  // --- Auth: One-Time Mobile Transfer Codes ---
+
+  createAuthTransferCode(input: {
+    codeHash: string;
+    userId: string;
+    nonceChallenge: string;
+    returnTo: string;
+    nowMs?: number;
+    ttlMs?: number;
+  }): void {
+    const nowMs = input.nowMs ?? Date.now();
+    const ttlMs = input.ttlMs ?? 60_000;
+    this.runInTransaction(() => {
+      this.db.prepare('DELETE FROM auth_transfer_codes WHERE expires_at <= ?').run(nowMs);
+      this.db
+        .prepare(
+          `INSERT INTO auth_transfer_codes (code_hash, user_id, nonce_challenge, return_to, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          input.codeHash,
+          input.userId,
+          input.nonceChallenge,
+          input.returnTo,
+          nowMs,
+          nowMs + ttlMs
+        );
+    });
+  }
+
+  consumeAuthTransferCode(
+    codeHash: string,
+    nowMs: number = Date.now()
+  ): { userId: string; nonceChallenge: string; returnTo: string } | null {
+    return this.runInTransaction(() => {
+      const row = this.db
+        .prepare(
+          `SELECT user_id, nonce_challenge, return_to, expires_at
+           FROM auth_transfer_codes
+           WHERE code_hash = ?
+           LIMIT 1`
+        )
+        .get(codeHash) as
+        | {
+            user_id: string;
+            nonce_challenge: string;
+            return_to: string;
+            expires_at: number;
+          }
+        | undefined;
+
+      if (!row) return null;
+
+      // Always delete immediately so every transfer code is strictly single-use
+      this.db.prepare('DELETE FROM auth_transfer_codes WHERE code_hash = ?').run(codeHash);
+
+      if (row.expires_at <= nowMs) {
+        return null;
+      }
+
+      return {
+        userId: row.user_id,
+        nonceChallenge: row.nonce_challenge,
+        returnTo: row.return_to,
+      };
+    });
+  }
+
   // --- Shared Global Article Caches ---
 
   getCachedArticleKeywords(articleId: string): string[] | null {
@@ -1756,6 +1834,8 @@ export class SqliteNewsRepository {
     const report = this.runInTransaction<MaintenanceReport>(() => {
       const sessionRes = this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowMs);
       const prunedExpiredSessions = Number(sessionRes.changes ?? 0);
+
+      this.db.prepare('DELETE FROM auth_transfer_codes WHERE expires_at <= ?').run(nowMs);
 
       const pruneRes = this.db
         .prepare('DELETE FROM interaction_events WHERE timestamp < ?')

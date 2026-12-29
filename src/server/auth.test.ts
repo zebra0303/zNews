@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 import { POST as enrichRoute } from '@/app/api/articles/enrich/route';
 import { POST as readerRoute } from '@/app/api/articles/reader/route';
+import { GET as googleCallbackRoute } from '@/app/api/auth/google/callback/route';
+import { GET as googleStartRoute } from '@/app/api/auth/google/start/route';
 import { POST as loginRoute } from '@/app/api/auth/login/route';
 import { POST as logoutRoute } from '@/app/api/auth/logout/route';
+import { GET as mobileExchangeRoute } from '@/app/api/auth/mobile/exchange/route';
 import { POST as passwordRoute } from '@/app/api/auth/password/route';
 import { GET as sessionRoute } from '@/app/api/auth/session/route';
 import { POST as signupRoute } from '@/app/api/auth/signup/route';
@@ -20,6 +23,7 @@ import {
   createLoginSession,
   getAuthenticatedSessionFromCookie,
   getClientRateLimitKey,
+  hashSessionToken,
   isLoginRateLimited,
   recordLoginFailure,
   resetAuthRateLimitsForTests,
@@ -30,8 +34,12 @@ import {
 } from './auth';
 import {
   buildGoogleAuthorizationUrl,
+  computeNonceChallenge,
   createSignedOAuthStateCookie,
   generatePkcePair,
+  GOOGLE_OAUTH_COOKIE_NAME,
+  GOOGLE_TOKEN_ENDPOINT,
+  GOOGLE_USERINFO_ENDPOINT,
   resolveOrCreateGoogleUser,
   verifySignedOAuthStateCookie,
 } from './google-oauth';
@@ -403,5 +411,129 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
     expect(newcomer.id).not.toBe(madgf.id);
     expect(newcomer.username).toBe('new_reader');
     expect(newcomer.email).toBe('new.reader@gmail.com');
+  });
+
+  it('completes Android Google OAuth start -> callback -> one-time exchange flow with nonce binding', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'android-test-client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'android-test-client-secret';
+
+    const nonceVerifier = 'a'.repeat(43);
+    const nonceChallenge = computeNonceChallenge(nonceVerifier);
+
+    // Reject missing/invalid nonce_challenge for Android client
+    const badStart = await googleStartRoute(
+      new NextRequest('http://localhost/api/auth/google/start?client=android&nonce_challenge=short')
+    );
+    expect(badStart.headers.get('location')).toBe(
+      'znews://auth/callback?error=google_state_invalid'
+    );
+
+    // Valid start returns 307 to Google and stores client='android' in signed cookie
+    const startRes = await googleStartRoute(
+      new NextRequest(
+        `http://localhost/api/auth/google/start?client=android&nonce_challenge=${nonceChallenge}&next=%2Fadmin`
+      )
+    );
+    expect(startRes.status).toBe(307);
+    const authUrl = new URL(startRes.headers.get('location') ?? '');
+    const oauthState = authUrl.searchParams.get('state') ?? '';
+    const oauthCookie = startRes.cookies.get(GOOGLE_OAUTH_COOKIE_NAME)?.value ?? '';
+    expect(oauthState).toBeTruthy();
+    expect(oauthCookie).toBeTruthy();
+
+    // Cancelled callback still returns to znews://auth/callback?error=google_cancelled
+    const cancelRes = await googleCallbackRoute(
+      new NextRequest('http://localhost/api/auth/google/callback?error=access_denied', {
+        headers: { cookie: `${GOOGLE_OAUTH_COOKIE_NAME}=${oauthCookie}` },
+      })
+    );
+    expect(cancelRes.headers.get('location')).toBe('znews://auth/callback?error=google_cancelled');
+
+    // Mock Google token & userinfo responses for successful callback
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === GOOGLE_TOKEN_ENDPOINT) {
+        return new Response(JSON.stringify({ access_token: 'mock-access-token' }), { status: 200 });
+      }
+      if (url === GOOGLE_USERINFO_ENDPOINT) {
+        return new Response(
+          JSON.stringify({
+            sub: 'google-android-sub-1',
+            email: 'android.user@gmail.com',
+            email_verified: true,
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('unexpected', { status: 500 });
+    });
+
+    try {
+      const cbRes = await googleCallbackRoute(
+        new NextRequest(
+          `http://localhost/api/auth/google/callback?code=google-code-123&state=${encodeURIComponent(oauthState)}`,
+          { headers: { cookie: `${GOOGLE_OAUTH_COOKIE_NAME}=${oauthCookie}` } }
+        )
+      );
+      expect(cbRes.status).toBe(307);
+      // Must NOT set session cookie inside Custom Tabs
+      expect(cbRes.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
+      const cbLocation = new URL(cbRes.headers.get('location') ?? '');
+      expect(cbLocation.protocol).toBe('znews:');
+      expect(cbLocation.hostname).toBe('auth');
+      expect(cbLocation.pathname).toBe('/callback');
+      const transferCode = cbLocation.searchParams.get('code') ?? '';
+      expect(transferCode.length).toBeGreaterThanOrEqual(16);
+
+      // Nonce mismatch is rejected (and consumes the code)
+      const mismatchRepo = getServerRepository();
+      const user = mismatchRepo.getUserByEmail('android.user@gmail.com')!;
+      mismatchRepo.createAuthTransferCode({
+        codeHash: hashSessionToken('valid-mismatch-code-123456'),
+        userId: user.id,
+        nonceChallenge,
+        returnTo: '/admin',
+      });
+      const mismatchRes = await mobileExchangeRoute(
+        new NextRequest(
+          `http://localhost/api/auth/mobile/exchange?code=valid-mismatch-code-123456&nonce=${'b'.repeat(43)}`
+        )
+      );
+      expect(mismatchRes.headers.get('location')).toContain('/login?error=google_state_invalid');
+      expect(mismatchRes.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
+
+      // Valid exchange sets 7-day znews_session cookie and redirects to returnTo (/admin)
+      const okExchange = await mobileExchangeRoute(
+        new NextRequest(
+          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(transferCode)}&nonce=${nonceVerifier}`
+        )
+      );
+      expect(okExchange.status).toBe(307);
+      expect(okExchange.headers.get('location')).toBe('http://localhost/admin');
+      expect(okExchange.headers.get('referrer-policy')).toBe('no-referrer');
+      const sessionCookie = okExchange.cookies.get(SESSION_COOKIE_NAME);
+      expect(sessionCookie?.httpOnly).toBe(true);
+      expect(sessionCookie?.maxAge).toBe(SESSION_MAX_AGE_SECONDS);
+
+      // Replay while already signed in redirects cleanly to /
+      const backReplay = await mobileExchangeRoute(
+        new NextRequest(
+          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(transferCode)}&nonce=${nonceVerifier}`,
+          { headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionCookie?.value}` } }
+        )
+      );
+      expect(backReplay.headers.get('location')).toBe('http://localhost/');
+
+      // Replay without session redirects to error
+      const unauthReplay = await mobileExchangeRoute(
+        new NextRequest(
+          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(transferCode)}&nonce=${nonceVerifier}`
+        )
+      );
+      expect(unauthReplay.headers.get('location')).toContain('/login?error=google_state_invalid');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

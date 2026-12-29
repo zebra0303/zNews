@@ -1,7 +1,10 @@
 package kr.pe.zlog.znews.routing
 
+import kr.pe.zlog.znews.auth.MobileAuthHelper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UrlRouterTest {
@@ -140,5 +143,85 @@ class UrlRouterTest {
         articleCanGoBack = true,
       ),
     )
+  }
+
+  @Test
+  fun `routes Google OAuth start URL to Chrome Custom Tabs`() {
+    assertEquals(
+      ZNewsRoute.OPEN_GOOGLE_AUTH,
+      UrlRouter.routeFromZNews("https://znews.zlog.pe.kr/api/auth/google/start"),
+    )
+    assertEquals(
+      ZNewsRoute.OPEN_GOOGLE_AUTH,
+      UrlRouter.routeFromZNews("https://znews.zlog.pe.kr/api/auth/google/start?next=%2Fadmin"),
+    )
+    // Evil subdomain must NOT trigger Google auth route
+    assertEquals(
+      ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
+      UrlRouter.routeFromZNews("https://evil-znews.zlog.pe.kr/api/auth/google/start"),
+    )
+  }
+
+  @Test
+  fun `builds Android Google auth URL preserving safe relative next target`() {
+    val withSafeNext = UrlRouter.buildAndroidGoogleAuthUrl(
+      rawStartUrl = "https://znews.zlog.pe.kr/api/auth/google/start?next=%2Fadmin",
+      nonceChallenge = "abc_123",
+    )
+    assertEquals(
+      "https://znews.zlog.pe.kr/api/auth/google/start?client=android&nonce_challenge=abc_123&next=%2Fadmin",
+      withSafeNext,
+    )
+
+    val withUnsafeNext = UrlRouter.buildAndroidGoogleAuthUrl(
+      rawStartUrl = "https://znews.zlog.pe.kr/api/auth/google/start?next=https%3A%2F%2Fevil.com",
+      nonceChallenge = "abc_123",
+    )
+    assertEquals(
+      "https://znews.zlog.pe.kr/api/auth/google/start?client=android&nonce_challenge=abc_123",
+      withUnsafeNext,
+    )
+  }
+
+  @Test
+  fun `parses deep link auth callback URIs and builds exchange or error URLs`() {
+    val validCode = "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"
+    assertEquals(
+      MobileAuthCallbackResult.Success(validCode),
+      UrlRouter.parseAuthCallbackUri("znews://auth/callback?code=$validCode"),
+    )
+    assertEquals(
+      MobileAuthCallbackResult.Failure("google_cancelled"),
+      UrlRouter.parseAuthCallbackUri("znews://auth/callback?error=google_cancelled"),
+    )
+    assertEquals(
+      MobileAuthCallbackResult.Failure("google_state_invalid"),
+      UrlRouter.parseAuthCallbackUri("znews://auth/callback?code=too_short"),
+    )
+    assertNull(UrlRouter.parseAuthCallbackUri("https://znews.zlog.pe.kr/callback?code=$validCode"))
+    assertNull(UrlRouter.parseAuthCallbackUri("znews://other/callback?code=$validCode"))
+
+    assertEquals(
+      "https://znews.zlog.pe.kr/api/auth/mobile/exchange?code=$validCode&nonce=verifier_123",
+      UrlRouter.buildMobileExchangeUrl(validCode, "verifier_123"),
+    )
+    assertEquals(
+      "https://znews.zlog.pe.kr/login?error=google_cancelled",
+      UrlRouter.buildLoginErrorUrl("google_cancelled"),
+    )
+    assertEquals(
+      "https://znews.zlog.pe.kr/login?error=google_failed",
+      UrlRouter.buildLoginErrorUrl("bad!error"),
+    )
+  }
+
+  @Test
+  fun `generates unique URL-safe nonce verifier and SHA-256 challenge pairs`() {
+    val first = MobileAuthHelper.generateNoncePair()
+    val second = MobileAuthHelper.generateNoncePair()
+    assertTrue(first.verifier.length >= 43)
+    assertTrue(first.challenge.length >= 43)
+    assertNotEquals(first.verifier, second.verifier)
+    assertNotEquals(first.challenge, second.challenge)
   }
 }

@@ -1,9 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { createLoginSession, isSecureRequest, resolveAppOrigin } from '@/server/auth';
 import {
+  createLoginSession,
+  hashSessionToken,
+  isSecureRequest,
+  resolveAppOrigin,
+} from '@/server/auth';
+import {
+  buildAndroidCallbackUrl,
   exchangeGoogleCodeForProfile,
+  generateMobileTransferCode,
   getGoogleOAuthConfig,
   GOOGLE_OAUTH_COOKIE_NAME,
+  MOBILE_TRANSFER_CODE_TTL_MS,
+  type OAuthClientType,
+  peekOAuthClientFromCookie,
   resolveOrCreateGoogleUser,
   verifySignedOAuthStateCookie,
 } from '@/server/google-oauth';
@@ -13,6 +23,7 @@ export const dynamic = 'force-dynamic';
 
 function redirectWithClearedOAuthCookie(url: string, secure: boolean): NextResponse {
   const response = NextResponse.redirect(url);
+  response.headers.set('Cache-Control', 'no-store');
   response.cookies.set(GOOGLE_OAUTH_COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'lax',
@@ -26,24 +37,33 @@ function redirectWithClearedOAuthCookie(url: string, secure: boolean): NextRespo
 export async function GET(request: NextRequest) {
   const origin = resolveAppOrigin(request);
   const secure = isSecureRequest(request);
-  const config = getGoogleOAuthConfig();
+  const cookieValue = request.cookies.get(GOOGLE_OAUTH_COOKIE_NAME)?.value;
+  const fallbackClient = peekOAuthClientFromCookie(cookieValue);
 
+  const errorRedirect = (client: OAuthClientType, errorCode: string) =>
+    redirectWithClearedOAuthCookie(
+      client === 'android'
+        ? buildAndroidCallbackUrl({ error: errorCode })
+        : `${origin}/login?error=${errorCode}`,
+      secure
+    );
+
+  const config = getGoogleOAuthConfig();
   if (!config) {
-    return redirectWithClearedOAuthCookie(`${origin}/login?error=google_not_configured`, secure);
+    return errorRedirect(fallbackClient, 'google_not_configured');
   }
 
   const oauthError = request.nextUrl.searchParams.get('error');
   if (oauthError) {
-    return redirectWithClearedOAuthCookie(`${origin}/login?error=google_cancelled`, secure);
+    return errorRedirect(fallbackClient, 'google_cancelled');
   }
 
   const code = request.nextUrl.searchParams.get('code')?.trim() ?? '';
   const state = request.nextUrl.searchParams.get('state')?.trim() ?? '';
-  const cookieValue = request.cookies.get(GOOGLE_OAUTH_COOKIE_NAME)?.value;
 
   const verifiedState = verifySignedOAuthStateCookie(cookieValue, state);
   if (!code || !verifiedState) {
-    return redirectWithClearedOAuthCookie(`${origin}/login?error=google_state_invalid`, secure);
+    return errorRedirect(fallbackClient, 'google_state_invalid');
   }
 
   try {
@@ -57,18 +77,31 @@ export async function GET(request: NextRequest) {
     });
 
     if (!profile.emailVerified) {
-      return redirectWithClearedOAuthCookie(
-        `${origin}/login?error=google_email_unverified`,
-        secure
-      );
+      return errorRedirect(verifiedState.client, 'google_email_unverified');
     }
 
     const repo = getServerRepository();
     const user = resolveOrCreateGoogleUser(repo, profile);
+
+    if (verifiedState.client === 'android' && verifiedState.nonceChallenge) {
+      const transferCode = generateMobileTransferCode();
+      repo.createAuthTransferCode({
+        codeHash: hashSessionToken(transferCode),
+        userId: user.id,
+        nonceChallenge: verifiedState.nonceChallenge,
+        returnTo: verifiedState.returnTo,
+        ttlMs: MOBILE_TRANSFER_CODE_TTL_MS,
+      });
+      return redirectWithClearedOAuthCookie(
+        buildAndroidCallbackUrl({ code: transferCode }),
+        secure
+      );
+    }
+
     const response = redirectWithClearedOAuthCookie(`${origin}${verifiedState.returnTo}`, secure);
     createLoginSession(user.id, response, request, repo);
     return response;
   } catch {
-    return redirectWithClearedOAuthCookie(`${origin}/login?error=google_failed`, secure);
+    return errorRedirect(verifiedState.client, 'google_failed');
   }
 }

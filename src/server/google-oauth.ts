@@ -8,9 +8,16 @@ export const GOOGLE_OAUTH_COOKIE_MAX_AGE_SECONDS = 60 * 10; // 10 minutes
 const GOOGLE_OAUTH_COOKIE_TTL_MS = GOOGLE_OAUTH_COOKIE_MAX_AGE_SECONDS * 1000;
 const GOOGLE_OAUTH_TIMEOUT_MS = 7_000;
 
+export const ANDROID_AUTH_CALLBACK_BASE = 'znews://auth/callback';
+export const MOBILE_TRANSFER_CODE_TTL_MS = 60 * 1000; // 60 seconds
+
 export const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 export const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 export const GOOGLE_USERINFO_ENDPOINT = 'https://openidconnect.googleapis.com/v1/userinfo';
+
+const NONCE_CHALLENGE_RE = /^[A-Za-z0-9_-]{32,128}$/;
+
+export type OAuthClientType = 'web' | 'android';
 
 export interface GoogleOAuthConfig {
   clientId: string;
@@ -21,6 +28,8 @@ export interface OAuthStatePayload {
   state: string;
   codeVerifier: string;
   returnTo: string;
+  client: OAuthClientType;
+  nonceChallenge?: string;
   exp: number;
 }
 
@@ -63,15 +72,51 @@ export function generateOAuthState(): string {
   return crypto.randomBytes(24).toString('base64url');
 }
 
+export function isValidNonceChallenge(raw: string | null | undefined): raw is string {
+  return typeof raw === 'string' && NONCE_CHALLENGE_RE.test(raw);
+}
+
+export function computeNonceChallenge(nonceVerifier: string): string {
+  return crypto.createHash('sha256').update(nonceVerifier, 'ascii').digest('base64url');
+}
+
+export function verifyNonceChallenge(nonceVerifier: string, expectedChallenge: string): boolean {
+  if (!nonceVerifier || !isValidNonceChallenge(expectedChallenge)) return false;
+  const computed = computeNonceChallenge(nonceVerifier);
+  const a = Buffer.from(computed, 'ascii');
+  const b = Buffer.from(expectedChallenge, 'ascii');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function generateMobileTransferCode(): string {
+  return crypto.randomBytes(32).toString('base64url');
+}
+
+export function buildAndroidCallbackUrl(params: { code?: string; error?: string }): string {
+  const url = new URL(ANDROID_AUTH_CALLBACK_BASE);
+  if (params.code) {
+    url.searchParams.set('code', params.code);
+  }
+  if (params.error) {
+    url.searchParams.set('error', params.error);
+  }
+  return url.toString();
+}
+
 export function createSignedOAuthStateCookie(
-  payload: Omit<OAuthStatePayload, 'exp'>,
+  payload: Omit<OAuthStatePayload, 'exp' | 'client'> & { client?: OAuthClientType },
   nowMs: number = Date.now(),
   env: AuthEnv = process.env
 ): string {
+  const client: OAuthClientType = payload.client === 'android' ? 'android' : 'web';
   const full: OAuthStatePayload = {
     state: payload.state,
     codeVerifier: payload.codeVerifier,
     returnTo: sanitizeReturnTo(payload.returnTo),
+    client,
+    ...(client === 'android' && payload.nonceChallenge
+      ? { nonceChallenge: payload.nonceChallenge }
+      : {}),
     exp: Math.floor(nowMs) + GOOGLE_OAUTH_COOKIE_TTL_MS,
   };
   const encoded = Buffer.from(JSON.stringify(full), 'utf8').toString('base64url');
@@ -82,13 +127,11 @@ export function createSignedOAuthStateCookie(
   return `${encoded}.${sig}`;
 }
 
-export function verifySignedOAuthStateCookie(
+function decodeSignedOAuthStateCookie(
   cookieValue: string | undefined | null,
-  expectedState: string | undefined | null,
-  nowMs: number = Date.now(),
   env: AuthEnv = process.env
-): OAuthStatePayload | null {
-  if (!cookieValue || !expectedState) return null;
+): Partial<OAuthStatePayload> | null {
+  if (!cookieValue) return null;
   const dotIdx = cookieValue.indexOf('.');
   if (dotIdx <= 0) return null;
 
@@ -113,37 +156,72 @@ export function verifySignedOAuthStateCookie(
   }
 
   try {
-    const parsed = JSON.parse(
+    return JSON.parse(
       Buffer.from(encoded, 'base64url').toString('utf8')
     ) as Partial<OAuthStatePayload>;
-    if (
-      typeof parsed.state !== 'string' ||
-      typeof parsed.codeVerifier !== 'string' ||
-      typeof parsed.returnTo !== 'string' ||
-      typeof parsed.exp !== 'number'
-    ) {
-      return null;
-    }
-    if (nowMs >= parsed.exp) return null;
-
-    const stateActual = Buffer.from(expectedState, 'utf8');
-    const stateStored = Buffer.from(parsed.state, 'utf8');
-    if (
-      stateActual.length !== stateStored.length ||
-      !crypto.timingSafeEqual(stateActual, stateStored)
-    ) {
-      return null;
-    }
-
-    return {
-      state: parsed.state,
-      codeVerifier: parsed.codeVerifier,
-      returnTo: sanitizeReturnTo(parsed.returnTo),
-      exp: parsed.exp,
-    };
   } catch {
     return null;
   }
+}
+
+/**
+ * Inspects the HMAC-signed OAuth state cookie to identify the initiating client
+ * even when Google returns an error callback without a valid code/state pair.
+ */
+export function peekOAuthClientFromCookie(
+  cookieValue: string | undefined | null,
+  env: AuthEnv = process.env
+): OAuthClientType {
+  const parsed = decodeSignedOAuthStateCookie(cookieValue, env);
+  return parsed?.client === 'android' ? 'android' : 'web';
+}
+
+export function verifySignedOAuthStateCookie(
+  cookieValue: string | undefined | null,
+  expectedState: string | undefined | null,
+  nowMs: number = Date.now(),
+  env: AuthEnv = process.env
+): OAuthStatePayload | null {
+  if (!cookieValue || !expectedState) return null;
+  const parsed = decodeSignedOAuthStateCookie(cookieValue, env);
+  if (!parsed) return null;
+
+  if (
+    typeof parsed.state !== 'string' ||
+    typeof parsed.codeVerifier !== 'string' ||
+    typeof parsed.returnTo !== 'string' ||
+    typeof parsed.exp !== 'number'
+  ) {
+    return null;
+  }
+  if (nowMs >= parsed.exp) return null;
+
+  const stateActual = Buffer.from(expectedState, 'utf8');
+  const stateStored = Buffer.from(parsed.state, 'utf8');
+  if (
+    stateActual.length !== stateStored.length ||
+    !crypto.timingSafeEqual(stateActual, stateStored)
+  ) {
+    return null;
+  }
+
+  const client: OAuthClientType = parsed.client === 'android' ? 'android' : 'web';
+  const nonceChallenge =
+    client === 'android' && isValidNonceChallenge(parsed.nonceChallenge)
+      ? parsed.nonceChallenge
+      : undefined;
+  if (client === 'android' && !nonceChallenge) {
+    return null;
+  }
+
+  return {
+    state: parsed.state,
+    codeVerifier: parsed.codeVerifier,
+    returnTo: sanitizeReturnTo(parsed.returnTo),
+    client,
+    ...(nonceChallenge ? { nonceChallenge } : {}),
+    exp: parsed.exp,
+  };
 }
 
 export function buildGoogleAuthorizationUrl(params: {

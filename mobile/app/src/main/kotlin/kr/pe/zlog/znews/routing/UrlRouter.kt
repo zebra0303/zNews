@@ -1,6 +1,9 @@
 package kr.pe.zlog.znews.routing
 
 import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 enum class AppTab {
   ZNEWS,
@@ -9,6 +12,7 @@ enum class AppTab {
 
 enum class ZNewsRoute {
   KEEP_IN_ZNEWS,
+  OPEN_GOOGLE_AUTH,
   OPEN_IN_ARTICLE_VIEWER,
   OPEN_EXTERNAL_INTENT,
   BLOCK,
@@ -27,12 +31,26 @@ enum class BackAction {
   EXIT_APP,
 }
 
+sealed class MobileAuthCallbackResult {
+  data class Success(val code: String) : MobileAuthCallbackResult()
+  data class Failure(val error: String) : MobileAuthCallbackResult()
+}
+
 object UrlRouter {
   const val ZNEWS_HOME_URL = "https://znews.zlog.pe.kr/"
   const val ZNEWS_HOST = "znews.zlog.pe.kr"
+  const val GOOGLE_AUTH_START_PATH = "/api/auth/google/start"
+  const val MOBILE_EXCHANGE_URL = "https://znews.zlog.pe.kr/api/auth/mobile/exchange"
+  const val LOGIN_URL = "https://znews.zlog.pe.kr/login"
+
+  const val AUTH_CALLBACK_SCHEME = "znews"
+  const val AUTH_CALLBACK_HOST = "auth"
+  const val AUTH_CALLBACK_PATH = "/callback"
 
   private val EXTERNAL_INTENT_SCHEMES = setOf("mailto", "tel", "sms", "intent", "market")
   private val HTTP_SCHEMES = setOf("http", "https")
+  private val TRANSFER_CODE_RE = Regex("^[A-Za-z0-9_-]{16,128}$")
+  private val ERROR_CODE_RE = Regex("^[a-z0-9_]{1,64}$")
 
   /**
    * Parses a raw URL tolerating unencoded path/query/fragment characters (e.g. `|`, `[`, `]`,
@@ -95,6 +113,30 @@ object UrlRouter {
   private fun isHexDigit(ch: Char): Boolean =
     ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F'
 
+  private fun parseQueryParams(rawQuery: String?): Map<String, String> {
+    if (rawQuery.isNullOrBlank()) return emptyMap()
+    val map = LinkedHashMap<String, String>()
+    for (pair in rawQuery.split('&')) {
+      val eq = pair.indexOf('=')
+      if (eq <= 0) continue
+      val key = try {
+        URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8.name())
+      } catch (_: Exception) {
+        continue
+      }
+      val value = try {
+        URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8.name())
+      } catch (_: Exception) {
+        continue
+      }
+      map[key] = value
+    }
+    return map
+  }
+
+  private fun encodeQueryValue(value: String): String =
+    URLEncoder.encode(value, StandardCharsets.UTF_8.name())
+
   fun routeFromZNews(rawUrl: String?): ZNewsRoute {
     val uri = parseSafeUri(rawUrl) ?: return ZNewsRoute.BLOCK
     val scheme = uri.scheme?.lowercase() ?: return ZNewsRoute.BLOCK
@@ -108,7 +150,11 @@ object UrlRouter {
 
     val host = uri.host?.lowercase() ?: return ZNewsRoute.BLOCK
     return if (host == ZNEWS_HOST) {
-      ZNewsRoute.KEEP_IN_ZNEWS
+      if (uri.path == GOOGLE_AUTH_START_PATH) {
+        ZNewsRoute.OPEN_GOOGLE_AUTH
+      } else {
+        ZNewsRoute.KEEP_IN_ZNEWS
+      }
     } else {
       ZNewsRoute.OPEN_IN_ARTICLE_VIEWER
     }
@@ -131,6 +177,68 @@ object UrlRouter {
     } else {
       ArticleRoute.BLOCK
     }
+  }
+
+  /**
+   * Builds the Chrome Custom Tab OAuth start URL preserving any safe relative `next` target.
+   */
+  fun buildAndroidGoogleAuthUrl(rawStartUrl: String, nonceChallenge: String): String {
+    val parsed = parseSafeUri(rawStartUrl)
+    val params = parseQueryParams(parsed?.rawQuery)
+    val rawNext = params["next"]?.trim()
+    val safeNext = if (
+      !rawNext.isNullOrEmpty() &&
+      rawNext.startsWith("/") &&
+      !rawNext.startsWith("//") &&
+      !rawNext.contains('\\')
+    ) {
+      rawNext
+    } else {
+      null
+    }
+
+    val base = "https://$ZNEWS_HOST$GOOGLE_AUTH_START_PATH"
+    val query = buildList {
+      add("client=android")
+      add("nonce_challenge=${encodeQueryValue(nonceChallenge)}")
+      if (safeNext != null) {
+        add("next=${encodeQueryValue(safeNext)}")
+      }
+    }.joinToString("&")
+    return "$base?$query"
+  }
+
+  fun parseAuthCallbackUri(rawUri: String?): MobileAuthCallbackResult? {
+    val uri = parseSafeUri(rawUri) ?: return null
+    if (uri.scheme?.lowercase() != AUTH_CALLBACK_SCHEME) return null
+    if (uri.host?.lowercase() != AUTH_CALLBACK_HOST) return null
+    val path = uri.path ?: ""
+    if (path != AUTH_CALLBACK_PATH && !path.startsWith("$AUTH_CALLBACK_PATH/")) return null
+
+    val params = parseQueryParams(uri.rawQuery)
+    val code = params["code"]?.trim()
+    if (!code.isNullOrEmpty()) {
+      return if (TRANSFER_CODE_RE.matches(code)) {
+        MobileAuthCallbackResult.Success(code)
+      } else {
+        MobileAuthCallbackResult.Failure("google_state_invalid")
+      }
+    }
+
+    val error = params["error"]?.trim()?.lowercase()
+    return if (!error.isNullOrEmpty() && ERROR_CODE_RE.matches(error)) {
+      MobileAuthCallbackResult.Failure(error)
+    } else {
+      MobileAuthCallbackResult.Failure("google_failed")
+    }
+  }
+
+  fun buildMobileExchangeUrl(code: String, nonceVerifier: String): String =
+    "$MOBILE_EXCHANGE_URL?code=${encodeQueryValue(code)}&nonce=${encodeQueryValue(nonceVerifier)}"
+
+  fun buildLoginErrorUrl(errorCode: String): String {
+    val safeCode = if (ERROR_CODE_RE.matches(errorCode)) errorCode else "google_failed"
+    return "$LOGIN_URL?error=${encodeQueryValue(safeCode)}"
   }
 
   fun extractDisplayHost(rawUrl: String?): String {
