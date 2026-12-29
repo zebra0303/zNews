@@ -9,7 +9,8 @@ const GOOGLE_OAUTH_COOKIE_TTL_MS = GOOGLE_OAUTH_COOKIE_MAX_AGE_SECONDS * 1000;
 const GOOGLE_OAUTH_TIMEOUT_MS = 7_000;
 
 export const ANDROID_AUTH_CALLBACK_BASE = 'znews://auth/callback';
-export const MOBILE_TRANSFER_CODE_TTL_MS = 60 * 1000; // 60 seconds
+export const ANDROID_APP_PACKAGE = 'kr.pe.zlog.znews';
+export const MOBILE_TRANSFER_CODE_TTL_MS = 3 * 60 * 1000; // 3 minutes
 
 export const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 export const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -101,6 +102,23 @@ export function buildAndroidCallbackUrl(params: { code?: string; error?: string 
     url.searchParams.set('error', params.error);
   }
   return url.toString();
+}
+
+/**
+ * Builds an Android `intent://` URI targeting `kr.pe.zlog.znews` for reliable user-gesture
+ * handoff from Chrome Custom Tabs / Samsung Internet back into `MainActivity`.
+ */
+export function buildAndroidIntentCallbackUrl(params: { code?: string; error?: string }): string {
+  const query = new URLSearchParams();
+  if (params.code) {
+    query.set('code', params.code);
+  }
+  if (params.error) {
+    query.set('error', params.error);
+  }
+  const qs = query.toString();
+  const pathWithQuery = qs ? `auth/callback?${qs}` : 'auth/callback';
+  return `intent://${pathWithQuery}#Intent;scheme=znews;package=${ANDROID_APP_PACKAGE};end`;
 }
 
 export function createSignedOAuthStateCookie(

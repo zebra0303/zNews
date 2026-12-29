@@ -42,12 +42,16 @@ class MainActivity : ComponentActivity() {
   private var zNewsState by mutableStateOf(WebViewPageState(url = UrlRouter.ZNEWS_HOME_URL))
   private var articleState by mutableStateOf(WebViewPageState())
   private var pendingAuthNonce: String? = null
+  private var awaitingExternalGoogleAuth: Boolean = false
+  private var authFlowPaused: Boolean = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
 
     pendingAuthNonce = savedInstanceState?.getString(KEY_PENDING_AUTH_NONCE)
+    val restoredAwaitingAuth =
+      savedInstanceState?.getBoolean(KEY_AWAITING_GOOGLE_AUTH, false) == true
 
     preferences = AppPreferences(this)
     adBlockEnabled = preferences.adBlockEnabled
@@ -58,9 +62,17 @@ class MainActivity : ComponentActivity() {
 
     articleWebView = buildArticleWebView()
     val launchAuthAction = consumeAuthCallbackAction(intent)
+    if (launchAuthAction != null) {
+      awaitingExternalGoogleAuth = false
+      authFlowPaused = false
+    } else if (restoredAwaitingAuth) {
+      awaitingExternalGoogleAuth = true
+      authFlowPaused = true
+    }
+
     when (launchAuthAction) {
       is AuthCallbackAction.PostExchange -> {
-        zNewsWebView = buildZNewsWebView(initialUrl = null)?.also { webView ->
+        zNewsWebView = buildZNewsWebView(initialUrl = null).also { webView ->
           webView.postUrl(
             UrlRouter.MOBILE_EXCHANGE_URL,
             UrlRouter.buildMobileExchangePostBody(launchAuthAction.code, launchAuthAction.nonce),
@@ -172,12 +184,15 @@ class MainActivity : ComponentActivity() {
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
     pendingAuthNonce?.let { outState.putString(KEY_PENDING_AUTH_NONCE, it) }
+    outState.putBoolean(KEY_AWAITING_GOOGLE_AUTH, awaitingExternalGoogleAuth)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
     val action = consumeAuthCallbackAction(intent) ?: return
+    awaitingExternalGoogleAuth = false
+    authFlowPaused = false
     currentTab = AppTab.ZNEWS
     val webView = zNewsWebView ?: return
     webView.onResume()
@@ -199,10 +214,14 @@ class MainActivity : ComponentActivity() {
     val noncePair = MobileAuthHelper.generateNoncePair()
     pendingAuthNonce = noncePair.verifier
     preferences.savePendingAuthNonce(noncePair.verifier)
+    awaitingExternalGoogleAuth = true
+    authFlowPaused = false
     val authUrl = UrlRouter.buildAndroidGoogleAuthUrl(rawStartUrl, noncePair.challenge)
     if (!MobileAuthHelper.launchCustomTab(this, authUrl)) {
       pendingAuthNonce = null
       preferences.clearPendingAuthNonce()
+      awaitingExternalGoogleAuth = false
+      authFlowPaused = false
       zNewsWebView?.loadUrl(UrlRouter.buildLoginErrorUrl("google_failed"))
     }
   }
@@ -238,6 +257,7 @@ class MainActivity : ComponentActivity() {
 
   companion object {
     private const val KEY_PENDING_AUTH_NONCE = "pending_auth_nonce"
+    private const val KEY_AWAITING_GOOGLE_AUTH = "awaiting_google_auth"
   }
 
   private fun buildArticleWebView(): WebView {
@@ -311,9 +331,33 @@ class MainActivity : ComponentActivity() {
     super.onResume()
     zNewsWebView?.onResume()
     articleWebView?.onResume()
+
+    // Fallback when the Custom Tab closes without delivering `znews://auth/callback`
+    // (e.g. browser blocked custom-scheme redirect and the user tapped Close/Back).
+    if (awaitingExternalGoogleAuth && authFlowPaused) {
+      awaitingExternalGoogleAuth = false
+      authFlowPaused = false
+      val nonce =
+        pendingAuthNonce?.takeIf { it.isNotBlank() } ?: preferences.consumePendingAuthNonce()
+      pendingAuthNonce = null
+      preferences.clearPendingAuthNonce()
+      if (!nonce.isNullOrBlank()) {
+        currentTab = AppTab.ZNEWS
+        zNewsWebView?.apply {
+          stopLoading()
+          postUrl(
+            UrlRouter.MOBILE_EXCHANGE_URL,
+            UrlRouter.buildMobileResumePostBody(nonce),
+          )
+        }
+      }
+    }
   }
 
   override fun onPause() {
+    if (awaitingExternalGoogleAuth) {
+      authFlowPaused = true
+    }
     zNewsWebView?.onPause()
     articleWebView?.onPause()
     CookieManager.getInstance().flush()

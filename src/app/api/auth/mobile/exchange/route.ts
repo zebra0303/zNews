@@ -7,7 +7,7 @@ import {
   hashSessionToken,
   resolveAppOrigin,
 } from '@/server/auth';
-import { verifyNonceChallenge } from '@/server/google-oauth';
+import { computeNonceChallenge, verifyNonceChallenge } from '@/server/google-oauth';
 import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
@@ -25,23 +25,47 @@ function handleMobileExchange(
   request: NextRequest,
   code: string,
   nonce: string,
+  mode: string,
   redirectStatus: 302 | 303
 ): NextResponse {
   const origin = resolveAppOrigin(request);
   const repo = getServerRepository();
 
-  const fallbackInvalidRedirect = () => {
+  const fallbackInvalidRedirect = (silentOnCancel = false) => {
     // If the WebView navigated back onto a consumed exchange URL while already signed in,
     // send the user cleanly to the feed instead of showing an error.
     const existingSession = getAuthenticatedSessionFromCookie(
       extractSessionCookieFromRequest(request),
       repo
     );
+    if (existingSession) {
+      return noStoreRedirect(`${origin}/`, redirectStatus);
+    }
     return noStoreRedirect(
-      existingSession ? `${origin}/` : `${origin}/login?error=google_state_invalid`,
+      silentOnCancel ? `${origin}/login` : `${origin}/login?error=google_state_invalid`,
       redirectStatus
     );
   };
+
+  // Automatic onResume fallback: when the browser blocked custom-scheme deep links and the
+  // user closed the Custom Tab, exchange using the app-held 256-bit nonce verifier directly.
+  if (mode === 'resume' && !code) {
+    if (!TOKEN_PARAM_RE.test(nonce)) {
+      return fallbackInvalidRedirect(true);
+    }
+    const consumedByNonce = repo.consumeAuthTransferCodeByNonceChallenge(
+      computeNonceChallenge(nonce)
+    );
+    if (!consumedByNonce) {
+      return fallbackInvalidRedirect(true);
+    }
+    const response = noStoreRedirect(
+      `${origin}${sanitizeReturnTo(consumedByNonce.returnTo)}`,
+      redirectStatus
+    );
+    createLoginSession(consumedByNonce.userId, response, request, repo);
+    return response;
+  }
 
   if (!TOKEN_PARAM_RE.test(code) || !TOKEN_PARAM_RE.test(nonce)) {
     return fallbackInvalidRedirect();
@@ -62,14 +86,15 @@ function handleMobileExchange(
 
 /**
  * GET /api/auth/mobile/exchange?code=<one-time-code>&nonce=<verifier>
- * Atomically consumes a 60-second transfer code issued by `/api/auth/google/callback`
+ * Atomically consumes a transfer code issued by `/api/auth/google/callback`
  * for the Android app, verifies the app-bound `nonce_challenge`, and sets the 7-day
  * sliding `znews_session` cookie inside the app WebView.
  */
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code')?.trim() ?? '';
   const nonce = request.nextUrl.searchParams.get('nonce')?.trim() ?? '';
-  return handleMobileExchange(request, code, nonce, 302);
+  const mode = request.nextUrl.searchParams.get('mode')?.trim() ?? '';
+  return handleMobileExchange(request, code, nonce, mode, 302);
 }
 
 /**
@@ -80,22 +105,26 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   let code = '';
   let nonce = '';
+  let mode = '';
   const contentType = request.headers.get('content-type')?.toLowerCase() ?? '';
 
   try {
     if (contentType.includes('application/json')) {
-      const body = (await request.json()) as { code?: unknown; nonce?: unknown };
+      const body = (await request.json()) as { code?: unknown; nonce?: unknown; mode?: unknown };
       code = typeof body.code === 'string' ? body.code.trim() : '';
       nonce = typeof body.nonce === 'string' ? body.nonce.trim() : '';
+      mode = typeof body.mode === 'string' ? body.mode.trim() : '';
     } else {
       const rawBody = await request.text();
       const params = new URLSearchParams(rawBody);
       code = params.get('code')?.trim() ?? '';
       nonce = params.get('nonce')?.trim() ?? '';
+      mode = params.get('mode')?.trim() ?? '';
     }
   } catch {
     code = '';
     nonce = '';
+    mode = '';
   }
 
   if (!code) {
@@ -104,6 +133,9 @@ export async function POST(request: NextRequest) {
   if (!nonce) {
     nonce = request.nextUrl.searchParams.get('nonce')?.trim() ?? '';
   }
+  if (!mode) {
+    mode = request.nextUrl.searchParams.get('mode')?.trim() ?? '';
+  }
 
-  return handleMobileExchange(request, code, nonce, 303);
+  return handleMobileExchange(request, code, nonce, mode, 303);
 }

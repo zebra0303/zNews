@@ -240,6 +240,10 @@ object UrlRouter {
     "code=${encodeQueryValue(code)}&nonce=${encodeQueryValue(nonceVerifier)}"
       .toByteArray(StandardCharsets.UTF_8)
 
+  fun buildMobileResumePostBody(nonceVerifier: String): ByteArray =
+    "nonce=${encodeQueryValue(nonceVerifier)}&mode=resume"
+      .toByteArray(StandardCharsets.UTF_8)
+
   fun buildLoginErrorUrl(errorCode: String): String {
     val safeCode = if (ERROR_CODE_RE.matches(errorCode)) errorCode else "google_failed"
     return "$LOGIN_URL?error=${encodeQueryValue(safeCode)}"

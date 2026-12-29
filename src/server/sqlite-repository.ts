@@ -277,6 +277,7 @@ const AUTH_TABLES_DDL = `
     expires_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_auth_transfer_codes_expires ON auth_transfer_codes(expires_at);
+  CREATE INDEX IF NOT EXISTS idx_auth_transfer_codes_nonce ON auth_transfer_codes(nonce_challenge);
 `;
 
 const SHARED_CACHE_TABLES_DDL = `
@@ -1632,6 +1633,49 @@ export class SqliteNewsRepository {
       return {
         userId: row.user_id,
         nonceChallenge: row.nonce_challenge,
+        returnTo: row.return_to,
+      };
+    });
+  }
+
+  /**
+   * Atomically consumes the latest valid transfer code bound to a given app-generated
+   * `nonce_challenge` (used as an automatic `onResume` fallback if the browser blocks
+   * custom-scheme deep links and the user closes the Custom Tab).
+   */
+  consumeAuthTransferCodeByNonceChallenge(
+    nonceChallenge: string,
+    nowMs: number = Date.now()
+  ): { userId: string; returnTo: string } | null {
+    return this.runInTransaction(() => {
+      const row = this.db
+        .prepare(
+          `SELECT user_id, return_to, expires_at
+           FROM auth_transfer_codes
+           WHERE nonce_challenge = ?
+           ORDER BY created_at DESC
+           LIMIT 1`
+        )
+        .get(nonceChallenge) as
+        | {
+            user_id: string;
+            return_to: string;
+            expires_at: number;
+          }
+        | undefined;
+
+      if (!row) return null;
+
+      this.db
+        .prepare('DELETE FROM auth_transfer_codes WHERE nonce_challenge = ?')
+        .run(nonceChallenge);
+
+      if (row.expires_at <= nowMs) {
+        return null;
+      }
+
+      return {
+        userId: row.user_id,
         returnTo: row.return_to,
       };
     });

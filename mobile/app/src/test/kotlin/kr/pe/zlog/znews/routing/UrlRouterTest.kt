@@ -214,6 +214,10 @@ class UrlRouterTest {
       String(UrlRouter.buildMobileExchangePostBody(validCode, "verifier+123"), Charsets.UTF_8),
     )
     assertEquals(
+      "nonce=verifier%2B123&mode=resume",
+      String(UrlRouter.buildMobileResumePostBody("verifier+123"), Charsets.UTF_8),
+    )
+    assertEquals(
       "https://znews.zlog.pe.kr/login?error=google_cancelled",
       UrlRouter.buildLoginErrorUrl("google_cancelled"),
     )

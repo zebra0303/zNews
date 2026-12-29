@@ -445,13 +445,19 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
     expect(oauthState).toBeTruthy();
     expect(oauthCookie).toBeTruthy();
 
-    // Cancelled callback still returns to znews://auth/callback?error=google_cancelled
+    // Cancelled callback returns HTML handoff bridge targeting znews://auth/callback?error=google_cancelled
     const cancelRes = await googleCallbackRoute(
       new NextRequest('http://localhost/api/auth/google/callback?error=access_denied', {
         headers: { cookie: `${GOOGLE_OAUTH_COOKIE_NAME}=${oauthCookie}` },
       })
     );
-    expect(cancelRes.headers.get('location')).toBe('znews://auth/callback?error=google_cancelled');
+    expect(cancelRes.status).toBe(200);
+    expect(cancelRes.headers.get('content-type')).toContain('text/html');
+    const cancelHtml = await cancelRes.text();
+    expect(cancelHtml).toContain('znews://auth/callback?error=google_cancelled');
+    expect(cancelHtml).toContain(
+      'intent://auth/callback?error=google_cancelled#Intent;scheme=znews;package=kr.pe.zlog.znews;end'
+    );
 
     // Mock Google token & userinfo responses for successful callback
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -480,15 +486,20 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
           { headers: { cookie: `${GOOGLE_OAUTH_COOKIE_NAME}=${oauthCookie}` } }
         )
       );
-      expect(cbRes.status).toBe(302);
+      expect(cbRes.status).toBe(200);
+      expect(cbRes.headers.get('content-type')).toContain('text/html');
+      expect(cbRes.headers.get('cache-control')).toBe('no-store');
+      expect(cbRes.headers.get('referrer-policy')).toBe('no-referrer');
       // Must NOT set session cookie inside Custom Tabs
       expect(cbRes.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
-      const cbLocation = new URL(cbRes.headers.get('location') ?? '');
-      expect(cbLocation.protocol).toBe('znews:');
-      expect(cbLocation.hostname).toBe('auth');
-      expect(cbLocation.pathname).toBe('/callback');
-      const transferCode = cbLocation.searchParams.get('code') ?? '';
+      const cbHtml = await cbRes.text();
+      const deepLinkMatch = cbHtml.match(/znews:\/\/auth\/callback\?code=([A-Za-z0-9_-]+)/);
+      expect(deepLinkMatch).not.toBeNull();
+      const transferCode = deepLinkMatch?.[1] ?? '';
       expect(transferCode.length).toBeGreaterThanOrEqual(16);
+      expect(cbHtml).toContain(
+        `intent://auth/callback?code=${transferCode}#Intent;scheme=znews;package=kr.pe.zlog.znews;end`
+      );
 
       // Nonce mismatch is rejected (and consumes the code)
       const mismatchRepo = getServerRepository();
@@ -574,6 +585,40 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
       );
       expect(unauthReplay.status).toBe(302);
       expect(unauthReplay.headers.get('location')).toContain('/login?error=google_state_invalid');
+
+      // Automatic onResume fallback (mode=resume with app-held nonce verifier only) consumes
+      // pending transfer code and logs in when the user closes the Custom Tab without deep link.
+      const resumeNonceVerifier = 'r'.repeat(43);
+      const resumeNonceChallenge = computeNonceChallenge(resumeNonceVerifier);
+      mismatchRepo.createAuthTransferCode({
+        codeHash: hashSessionToken('resume-fallback-code-123456'),
+        userId: user.id,
+        nonceChallenge: resumeNonceChallenge,
+        returnTo: '/admin',
+      });
+      const resumeOk = await mobileExchangePostRoute(
+        new NextRequest('http://localhost/api/auth/mobile/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ nonce: resumeNonceVerifier, mode: 'resume' }).toString(),
+        })
+      );
+      expect(resumeOk.status).toBe(303);
+      expect(resumeOk.headers.get('location')).toBe('http://localhost/admin');
+      expect(resumeOk.cookies.get(SESSION_COOKIE_NAME)?.httpOnly).toBe(true);
+
+      // Replaying mode=resume after consumption (or when user cancelled Custom Tab) redirects
+      // cleanly to /login without setting a session or flashing a state error.
+      const resumeCancelled = await mobileExchangePostRoute(
+        new NextRequest('http://localhost/api/auth/mobile/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ nonce: resumeNonceVerifier, mode: 'resume' }).toString(),
+        })
+      );
+      expect(resumeCancelled.status).toBe(303);
+      expect(resumeCancelled.headers.get('location')).toBe('http://localhost/login');
+      expect(resumeCancelled.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
     } finally {
       fetchSpy.mockRestore();
     }
