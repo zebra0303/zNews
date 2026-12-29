@@ -7,9 +7,9 @@ import type {
   KeywordRule,
   UserSettings,
 } from '@/domain/types';
-import type { NewsStateSnapshot } from '@/repositories/types';
-import { attachSlidingSessionCookieIfNeeded, getAuthStatusFromRequest } from '@/server/auth';
-import { getServerRepository, type SqliteNewsRepository } from '@/server/sqlite-repository';
+import type { NewsRepository, NewsStateSnapshot } from '@/repositories/types';
+import { applySlidingSessionIfNeeded, requireAuthenticatedRequest } from '@/server/auth';
+import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,17 +43,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export async function handleStateGet(repo: SqliteNewsRepository = getServerRepository()) {
+export async function handleStateGet(repo: NewsRepository) {
+  if (typeof repo.getStateSnapshot !== 'function') {
+    throw new Error('Repository does not support getStateSnapshot.');
+  }
   const snapshot = await repo.getStateSnapshot();
   return NextResponse.json(snapshot, {
-    headers: { 'Cache-Control': 'no-store' },
+    headers: { 'Cache-Control': 'private, no-store' },
   });
 }
 
-export async function handleStatePost(
-  body: unknown,
-  repo: SqliteNewsRepository = getServerRepository()
-) {
+export async function handleStatePost(body: unknown, repo: NewsRepository) {
   if (!isRecord(body) || typeof body.action !== 'string') {
     return NextResponse.json({ error: 'Invalid mutation payload.' }, { status: 400 });
   }
@@ -91,7 +91,7 @@ export async function handleStatePost(
           { status: 400 }
         );
       }
-      await repo.updateEventKeywords(req.eventId, req.keywords);
+      await repo.updateEventKeywords?.(req.eventId, req.keywords);
       return NextResponse.json({ ok: true });
     }
 
@@ -229,10 +229,12 @@ export async function handleStatePost(
       ) {
         return NextResponse.json({ error: 'Invalid snapshot payload.' }, { status: 400 });
       }
-      await repo.importSnapshot({
-        ...snap,
-        readArticleIds: Array.isArray(snap.readArticleIds) ? snap.readArticleIds : [],
-      });
+      if (typeof repo.importSnapshot === 'function') {
+        await repo.importSnapshot({
+          ...snap,
+          readArticleIds: Array.isArray(snap.readArticleIds) ? snap.readArticleIds : [],
+        });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -242,9 +244,13 @@ export async function handleStatePost(
 }
 
 export async function GET(request: NextRequest) {
+  const authResult = requireAuthenticatedRequest(request);
+  if (!authResult.ok) return authResult.response;
+
   try {
-    const response = await handleStateGet();
-    return attachSlidingSessionCookieIfNeeded(request, response);
+    const repo = getServerRepository();
+    const response = await handleStateGet(repo.forUser(authResult.auth.user.id));
+    return applySlidingSessionIfNeeded(request, response, authResult.auth, repo);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to load state.' },
@@ -254,13 +260,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = getAuthStatusFromRequest(request);
-  if (auth.authEnabled && !auth.authenticated) {
-    return NextResponse.json(
-      { error: '관리자 로그인이 필요합니다.', code: 'AUTH_REQUIRED' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
+  const authResult = requireAuthenticatedRequest(request);
+  if (!authResult.ok) return authResult.response;
 
   let body: unknown;
   try {
@@ -270,8 +271,9 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const response = await handleStatePost(body);
-    return attachSlidingSessionCookieIfNeeded(request, response);
+    const repo = getServerRepository();
+    const response = await handleStatePost(body, repo.forUser(authResult.auth.user.id));
+    return applySlidingSessionIfNeeded(request, response, authResult.auth, repo);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Failed to persist state.' },

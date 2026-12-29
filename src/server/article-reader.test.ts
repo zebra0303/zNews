@@ -1,10 +1,40 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { POST as readerRoute } from '@/app/api/articles/reader/route';
 import { extractArticleReaderContent } from '@/server/article-reader';
+import { hashSessionToken, SESSION_COOKIE_NAME, SESSION_MAX_AGE_MS } from '@/server/auth';
+import { getServerRepository, resetServerRepositoryForTests } from '@/server/sqlite-repository';
+
+const originalDbPath = process.env.ZNEWS_DB_PATH;
+let tempDir: string | null = null;
+
+function createAuthCookieHeader(): string {
+  resetServerRepositoryForTests();
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'znews-reader-test-'));
+  process.env.ZNEWS_DB_PATH = path.join(tempDir, 'test.db');
+  const repo = getServerRepository();
+  const user = repo.createUser({
+    username: 'reader_test',
+    email: 'reader_test@example.com',
+    passwordHash: null,
+  });
+  const token = 'reader-test-session-token-123456';
+  repo.createSession(user.id, hashSessionToken(token), Date.now(), SESSION_MAX_AGE_MS);
+  return `${SESSION_COOKIE_NAME}=${token}`;
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetServerRepositoryForTests();
+  if (tempDir) {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+    tempDir = null;
+  }
+  if (originalDbPath === undefined) delete process.env.ZNEWS_DB_PATH;
+  else process.env.ZNEWS_DB_PATH = originalDbPath;
 });
 
 describe('extractArticleReaderContent', () => {
@@ -82,10 +112,11 @@ describe('extractArticleReaderContent', () => {
 
 describe('POST /api/articles/reader', () => {
   it('returns 400 on invalid body and extracts readable paragraphs for public URLs while falling back on private URLs', async () => {
+    const cookie = createAuthCookieHeader();
     const badRes = await readerRoute(
       new NextRequest('http://localhost/api/articles/reader', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', cookie },
         body: JSON.stringify({ articles: [] }),
       })
     );
@@ -107,7 +138,7 @@ describe('POST /api/articles/reader', () => {
     const okRes = await readerRoute(
       new NextRequest('http://localhost/api/articles/reader', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', cookie },
         body: JSON.stringify({
           articles: [
             {

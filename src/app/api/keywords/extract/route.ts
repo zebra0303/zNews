@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { extractArticleKeywordsWithAI } from '@/server/ai-keyword-extractor';
-import { attachSlidingSessionCookieIfNeeded, getAuthStatusFromRequest } from '@/server/auth';
+import { applySlidingSessionIfNeeded, requireAuthenticatedRequest } from '@/server/auth';
 import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
@@ -15,13 +15,8 @@ interface ExtractRequestBody {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = getAuthStatusFromRequest(request);
-  if (auth.authEnabled && !auth.authenticated) {
-    return NextResponse.json(
-      { error: '관리자 로그인이 필요합니다.', code: 'AUTH_REQUIRED' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
+  const authResult = requireAuthenticatedRequest(request);
+  if (!authResult.ok) return authResult.response;
 
   let body: ExtractRequestBody;
   try {
@@ -35,6 +30,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const repo = getServerRepository();
     const result = await extractArticleKeywordsWithAI(
       {
         articleId: typeof body.articleId === 'string' ? body.articleId : undefined,
@@ -47,13 +43,13 @@ export async function POST(request: NextRequest) {
             ? body.maxKeywords
             : undefined,
       },
-      { repo: getServerRepository() }
+      { repo }
     );
 
     const response = NextResponse.json(result, {
-      headers: { 'Cache-Control': 'no-store' },
+      headers: { 'Cache-Control': 'private, no-store' },
     });
-    return attachSlidingSessionCookieIfNeeded(request, response);
+    return applySlidingSessionIfNeeded(request, response, authResult.auth, repo);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Keyword extraction failed.' },

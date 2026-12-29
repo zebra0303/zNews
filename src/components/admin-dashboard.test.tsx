@@ -280,6 +280,66 @@ describe('AdminDashboard', () => {
     });
   });
 
+  it('renders account security section, quick-jump link, and supports password change', async () => {
+    const initialUser = {
+      id: 'u-madgf',
+      username: 'madgf',
+      email: 'zebra0303@gmail.com',
+      role: 'admin' as const,
+      mustChangePassword: true,
+      hasPassword: true,
+      hasGoogleLinked: true,
+      createdAt: BASE_NOW,
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
+          'http://localhost'
+        );
+        if (url.pathname === '/api/auth/password') {
+          return jsonResponse({
+            ok: true,
+            user: { ...initialUser, mustChangePassword: false },
+          });
+        }
+        return jsonResponse({ error: 'Not found' }, 404);
+      })
+    );
+
+    render(<AdminDashboard initialUser={initialUser} />);
+
+    const jumpNav = screen.getByRole('navigation', { name: '관리자 섹션 바로가기' });
+    expect(within(jumpNav).getByRole('link', { name: '계정 · 비밀번호' })).toHaveAttribute(
+      'href',
+      '#admin-account'
+    );
+    const accountSection = document.getElementById('admin-account');
+    expect(accountSection).not.toBeNull();
+    expect(within(accountSection!).getByText('madgf')).toBeInTheDocument();
+    expect(within(accountSection!).getByText('zebra0303@gmail.com')).toBeInTheDocument();
+    expect(within(accountSection!).getByText('연결됨')).toBeInTheDocument();
+    expect(within(accountSection!).getByText(/임시 비밀번호를 사용 중/)).toBeInTheDocument();
+
+    fireEvent.change(within(accountSection!).getByLabelText('현재 비밀번호'), {
+      target: { value: '1234' },
+    });
+    fireEvent.change(within(accountSection!).getByLabelText('새 비밀번호'), {
+      target: { value: 'new-secret-1234' },
+    });
+    fireEvent.change(within(accountSection!).getByLabelText('새 비밀번호 확인'), {
+      target: { value: 'new-secret-1234' },
+    });
+    fireEvent.click(within(accountSection!).getByRole('button', { name: '비밀번호 변경' }));
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().currentUser?.mustChangePassword).toBe(false);
+    });
+    expect(within(accountSection!).queryByText(/임시 비밀번호를 사용 중/)).not.toBeInTheDocument();
+  });
+
   it('renders mobile quick-jump navigation links matching all admin dashboard section anchors', () => {
     render(<AdminDashboard />);
 

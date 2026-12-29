@@ -17,6 +17,7 @@ export interface OfflineCacheStore {
   saveOfflineArticles(records: OfflineArticleRecord[]): Promise<void>;
   removeOfflineArticle(articleId: string): Promise<void>;
   clearOfflineArticles(): Promise<void>;
+  clearAll(): Promise<void>;
 }
 
 const OFFLINE_DB_NAME = 'znews-offline-cache';
@@ -203,6 +204,18 @@ export class IndexedDbOfflineCache implements OfflineCacheStore {
       // Ignore errors.
     }
   }
+
+  async clearAll(): Promise<void> {
+    try {
+      const db = await this.openDb();
+      const tx = db.transaction([STORE_KV, STORE_ARTICLES], 'readwrite');
+      tx.objectStore(STORE_KV).clear();
+      tx.objectStore(STORE_ARTICLES).clear();
+      await transactionDone(tx);
+    } catch {
+      // Ignore errors.
+    }
+  }
 }
 
 export class MemoryOfflineCache implements OfflineCacheStore {
@@ -249,11 +262,18 @@ export class MemoryOfflineCache implements OfflineCacheStore {
   async clearOfflineArticles(): Promise<void> {
     this.articles.clear();
   }
+
+  async clearAll(): Promise<void> {
+    this.feedSnapshot = null;
+    this.stateSnapshot = null;
+    this.articles.clear();
+  }
 }
 
-export function createDefaultOfflineCache(): OfflineCacheStore {
+export function createDefaultOfflineCache(userId?: string): OfflineCacheStore {
   if (typeof indexedDB !== 'undefined') {
-    return new IndexedDbOfflineCache();
+    const dbName = userId?.trim() ? `${OFFLINE_DB_NAME}-${userId.trim()}` : OFFLINE_DB_NAME;
+    return new IndexedDbOfflineCache(dbName);
   }
   return new MemoryOfflineCache();
 }

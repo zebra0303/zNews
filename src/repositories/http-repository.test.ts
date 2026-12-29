@@ -35,13 +35,19 @@ describe('HttpNewsRepository + /api/state end-to-end cross-device sync', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'znews-http-sync-'));
     tempDirs.push(dir);
     const serverRepo = new SqliteNewsRepository(path.join(dir, 'znews.db'));
+    const user = serverRepo.createUser({
+      username: 'sync_user',
+      email: 'sync@example.com',
+      passwordHash: null,
+    });
+    const scopedRepo = serverRepo.forUser(user.id);
 
     const mockFetch: typeof fetch = async (_input, init) => {
       if (!init?.method || init.method === 'GET') {
-        return handleStateGet(serverRepo);
+        return handleStateGet(scopedRepo);
       }
       const parsed = JSON.parse(String(init.body ?? '{}')) as unknown;
-      return handleStatePost(parsed, serverRepo);
+      return handleStatePost(parsed, scopedRepo);
     };
 
     const phoneRepo = new HttpNewsRepository('/api/state', mockFetch);
@@ -97,7 +103,7 @@ describe('HttpNewsRepository + /api/state end-to-end cross-device sync', () => {
     expect(phoneSnapshot.exclusionRules[0].targetDisplayLabel).toBe('Quantum Computing');
 
     // Invalid payload returns 400
-    const badRes = await handleStatePost({ action: 'unknownAction' }, serverRepo);
+    const badRes = await handleStatePost({ action: 'unknownAction' }, scopedRepo);
     expect(badRes.status).toBe(400);
 
     // AuthRequiredError and HTTP errors interoperate with @zebra/core ApiError

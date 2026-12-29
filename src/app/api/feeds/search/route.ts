@@ -8,9 +8,9 @@ import {
   toNaverSearchQueries,
 } from '@/domain/keywords/query-expression';
 import { deduplicateArticles } from '@/domain/scoring/feed-ranker';
-import type { Article, ArticleLanguage, SearchFeedsResponse } from '@/domain/types';
+import type { Article, ArticleLanguage } from '@/domain/types';
 import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
-import { attachSlidingSessionCookieIfNeeded } from '@/server/auth';
+import { applySlidingSessionIfNeeded, requireAuthenticatedRequest } from '@/server/auth';
 import { applyCachedMetaToArticles } from '@/server/og-enricher';
 import { fetchGoogleNewsSearch } from '@/server/sources/google-news';
 import { fetchNaverNewsSearch, isNaverNewsConfigured } from '@/server/sources/naver-news';
@@ -105,9 +105,10 @@ async function searchWithBooleanExpression(
  * with automatic fallback/supplement via Google News RSS, supporting boolean expressions
  * (`|`, `&`, `+`, `-`, `(...)`, `"..."`) with strict AST post-filtering.
  */
-export async function GET(
-  request: Request
-): Promise<NextResponse<SearchFeedsResponse | { error: string }>> {
+export async function GET(request: Request): Promise<NextResponse> {
+  const authResult = requireAuthenticatedRequest(request);
+  if (!authResult.ok) return authResult.response;
+
   const { searchParams } = new URL(request.url);
   const query = (searchParams.get('q') ?? '').trim();
   const langParam = searchParams.get('lang');
@@ -163,13 +164,16 @@ export async function GET(
     }
 
     const articles = applyCachedKeywordsToArticles(hydratedArticles, repo);
-    const response = NextResponse.json({
-      query,
-      lang: langParam,
-      articles,
-      fetchedAt: new Date().toISOString(),
-    });
-    return attachSlidingSessionCookieIfNeeded(request, response);
+    const response = NextResponse.json(
+      {
+        query,
+        lang: langParam,
+        articles,
+        fetchedAt: new Date().toISOString(),
+      },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
+    return applySlidingSessionIfNeeded(request, response, authResult.auth, repo);
   } catch (error) {
     return NextResponse.json(
       {

@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Download,
   Loader2,
-  Lock,
   LogOut,
   Monitor,
   Moon,
@@ -15,11 +14,13 @@ import {
   Settings2,
   SlidersHorizontal,
   Sun,
+  User,
   WifiOff,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { AuthUser } from '@/domain/auth';
 import { DEFAULT_THEME_MODE, THEME_MODE_OPTIONS, type ThemeMode } from '@/domain/theme';
 import type { FeedCategoryFilter, FeedLanguageFilter, FeedSortOrder } from '@/domain/types';
 import { useNativeDialog } from '@/hooks/use-native-dialog';
@@ -46,9 +47,7 @@ export interface HeaderBarProps {
   onSearchQueryChange?: (query: string) => void;
   onRefresh: () => void;
   onOpenMobileInterests: () => void;
-  authEnabled?: boolean;
-  isAuthenticated?: boolean;
-  onOpenLogin?: () => void;
+  currentUser?: AuthUser | null;
   onLogout?: () => void;
 }
 
@@ -112,9 +111,7 @@ export const HeaderBar = memo(function HeaderBar({
   onSearchQueryChange,
   onRefresh,
   onOpenMobileInterests,
-  authEnabled = false,
-  isAuthenticated = true,
-  onOpenLogin,
+  currentUser = null,
   onLogout,
 }: HeaderBarProps) {
   const searchInputId = useId();
@@ -399,28 +396,29 @@ export const HeaderBar = memo(function HeaderBar({
                 <span>관리자</span>
               </Link>
 
-              {authEnabled &&
-                (!isAuthenticated ? (
-                  <button
-                    type="button"
-                    onClick={onOpenLogin}
-                    title="관리자 로그인"
-                    className="hidden min-h-8 shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-indigo-700 transition-colors hover:bg-indigo-100 sm:inline-flex dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/25"
+              {currentUser && (
+                <div className="hidden items-center gap-1.5 sm:inline-flex">
+                  <span
+                    title={`${currentUser.username} (${currentUser.email})`}
+                    className="inline-flex min-h-8 max-w-[140px] shrink-0 items-center gap-1 truncate rounded-lg border border-stone-200/90 bg-stone-50 px-2.5 py-1 text-xs font-semibold text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
                   >
-                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>로그인</span>
-                  </button>
-                ) : (
+                    <User
+                      className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{currentUser.username}</span>
+                  </span>
                   <button
                     type="button"
                     onClick={onLogout}
                     title="로그아웃"
-                    className="hidden min-h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium whitespace-nowrap text-zinc-600 transition-colors hover:bg-stone-50 hover:text-zinc-900 sm:inline-flex dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-xs font-medium whitespace-nowrap text-zinc-600 transition-colors hover:bg-stone-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
                   >
                     <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>로그아웃</span>
                   </button>
-                ))}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -795,32 +793,33 @@ export const HeaderBar = memo(function HeaderBar({
                   </button>
                 )}
 
-                {authEnabled &&
-                  (!isAuthenticated ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeMoreMenu();
-                        onOpenLogin?.();
-                      }}
-                      className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/80 px-4 py-3 text-sm font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-200"
-                    >
-                      <Lock className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-                      <span>관리자 로그인</span>
-                    </button>
-                  ) : (
+                {currentUser && (
+                  <div className="space-y-2 rounded-2xl border border-stone-200/90 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
+                    <div className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-200">
+                      <User
+                        className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-bold">{currentUser.username}</p>
+                        <p className="truncate text-[11px] text-stone-500 dark:text-zinc-400">
+                          {currentUser.email}
+                        </p>
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
                         closeMoreMenu();
                         onLogout?.();
                       }}
-                      className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-stone-200/90 bg-white px-4 py-3 text-sm font-semibold text-zinc-700 transition-colors hover:bg-stone-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                      className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-stone-200/90 bg-stone-50 px-4 py-2 text-sm font-semibold text-zinc-700 transition-colors hover:bg-stone-100 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
                     >
-                      <LogOut className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                      <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>로그아웃</span>
                     </button>
-                  ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

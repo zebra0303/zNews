@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@zebra/core';
 import { create } from 'zustand';
+import type { AuthUser } from '@/domain/auth';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import { isKeywordExpression, parseKeywordExpression } from '@/domain/keywords/query-expression';
 import {
@@ -108,11 +109,10 @@ export interface NewsStoreState {
   activeKeywordFilter: string | null;
   searchQuery: string;
   showOnboardingOverride: boolean;
-  authEnabled: boolean;
+  currentUser: AuthUser | null;
   isAuthenticated: boolean;
   authResolved: boolean;
-  isLoginModalOpen: boolean;
-  loginModalMessage: string | null;
+  sessionExpired: boolean;
   toast: ToastNotice | null;
   offlineArticlesById: Record<string, OfflineArticleRecord>;
   savingOfflineIds: string[];
@@ -120,11 +120,8 @@ export interface NewsStoreState {
 
   hydrate: () => Promise<void>;
   syncFromServer: () => Promise<void>;
-  setAuthStatus: (status: { authEnabled: boolean; authenticated: boolean }) => void;
+  setCurrentUser: (user: AuthUser | null) => void;
   checkAuthSession: () => Promise<void>;
-  openLoginModal: (message?: string) => void;
-  closeLoginModal: () => void;
-  login: (password: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   showToast: (message: string, tone?: ToastTone) => void;
   clearToast: () => void;
@@ -196,7 +193,8 @@ export function createNewsStore(deps: StoreDeps = {}) {
     deps.fetcher ??
     ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
   const now = deps.now ?? (() => Date.now());
-  const offlineCache: OfflineCacheStore = deps.offlineCache ?? createDefaultOfflineCache();
+  let offlineCache: OfflineCacheStore = deps.offlineCache ?? createDefaultOfflineCache();
+  let activeOfflineUserId: string | null = null;
   const hasRealOfflineStorage = deps.offlineCache !== undefined || typeof indexedDB !== 'undefined';
   const syncToastStore = deps.syncToastStore ?? Object.keys(deps).length === 0;
 
@@ -216,7 +214,6 @@ export function createNewsStore(deps: StoreDeps = {}) {
   let latestDefaultRequestId = 0;
   let hydratePromise: Promise<void> | null = null;
   let mutationQueue: Promise<void> = Promise.resolve();
-  let pendingAuthAction: (() => void | Promise<void>) | null = null;
   let toastSeq = 0;
 
   const enqueueMutation = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -290,38 +287,21 @@ export function createNewsStore(deps: StoreDeps = {}) {
       }
     };
 
-    const requireAuthForMutation = (
-      message: string,
-      retryAction?: () => void | Promise<void>
-    ): boolean => {
-      const state = get();
-      if (state.authEnabled && !state.isAuthenticated) {
-        pendingAuthAction = retryAction ?? null;
-        set({
-          isLoginModalOpen: true,
-          loginModalMessage: message,
-        });
-        return false;
-      }
-      return true;
+    const markSessionExpired = () => {
+      set({
+        currentUser: null,
+        isAuthenticated: false,
+        authResolved: true,
+        sessionExpired: true,
+      });
     };
 
-    const runProtectedMutation = async <T>(
-      fn: () => Promise<T>,
-      retryAction?: () => void | Promise<void>
-    ): Promise<T | undefined> => {
+    const runProtectedMutation = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
       try {
         return await enqueueMutation(fn);
       } catch (err) {
         if (err instanceof AuthRequiredError) {
-          pendingAuthAction = retryAction ?? null;
-          set({
-            authEnabled: true,
-            isAuthenticated: false,
-            authResolved: true,
-            isLoginModalOpen: true,
-            loginModalMessage: '세션이 만료되었습니다. 다시 로그인해 주세요.',
-          });
+          markSessionExpired();
           return undefined;
         }
         throw err;
@@ -425,21 +405,25 @@ export function createNewsStore(deps: StoreDeps = {}) {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
+      currentUser: null,
       isAuthenticated: true,
       authResolved: false,
-      isLoginModalOpen: false,
-      loginModalMessage: null,
+      sessionExpired: false,
       toast: null,
       offlineArticlesById: {},
       savingOfflineIds: [],
       isBatchSavingOffline: false,
 
-      setAuthStatus(status: { authEnabled: boolean; authenticated: boolean }) {
+      setCurrentUser(user: AuthUser | null) {
+        if (!deps.offlineCache && user?.id && user.id !== activeOfflineUserId) {
+          activeOfflineUserId = user.id;
+          offlineCache = createDefaultOfflineCache(user.id);
+        }
         set({
-          authEnabled: status.authEnabled,
-          isAuthenticated: status.authEnabled ? status.authenticated : true,
+          currentUser: user,
+          isAuthenticated: user !== null,
           authResolved: true,
+          sessionExpired: false,
         });
       },
 
@@ -447,12 +431,24 @@ export function createNewsStore(deps: StoreDeps = {}) {
         try {
           const res = await fetcher('/api/auth/session', { cache: 'no-store' });
           if (!res.ok) return;
-          const data = (await res.json()) as { authEnabled?: boolean; authenticated?: boolean };
-          if (typeof data.authEnabled === 'boolean' && typeof data.authenticated === 'boolean') {
+          const data = (await res.json()) as {
+            authenticated?: boolean;
+            user?: AuthUser | null;
+          };
+          if (typeof data.authenticated === 'boolean') {
+            if (!data.authenticated || !data.user) {
+              markSessionExpired();
+              return;
+            }
+            if (!deps.offlineCache && data.user.id !== activeOfflineUserId) {
+              activeOfflineUserId = data.user.id;
+              offlineCache = createDefaultOfflineCache(data.user.id);
+            }
             set({
-              authEnabled: data.authEnabled,
-              isAuthenticated: data.authEnabled ? data.authenticated : true,
+              currentUser: data.user,
+              isAuthenticated: true,
               authResolved: true,
+              sessionExpired: false,
             });
           }
         } catch {
@@ -460,68 +456,60 @@ export function createNewsStore(deps: StoreDeps = {}) {
         }
       },
 
-      openLoginModal(message?: string) {
-        pendingAuthAction = null;
-        set({
-          isLoginModalOpen: true,
-          loginModalMessage: message ?? '설정을 변경하려면 관리자 로그인이 필요합니다.',
-        });
-      },
-
-      closeLoginModal() {
-        pendingAuthAction = null;
-        set({ isLoginModalOpen: false, loginModalMessage: null });
-      },
-
-      async login(password: string) {
-        try {
-          const res = await fetcher('/api/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password }),
-          });
-          const data = (await res.json().catch(() => ({}))) as {
-            ok?: boolean;
-            authenticated?: boolean;
-            authEnabled?: boolean;
-            error?: string;
-          };
-          if (!res.ok || !data.authenticated) {
-            return { ok: false, error: data.error ?? '비밀번호가 올바르지 않습니다.' };
-          }
-          set({
-            authEnabled: data.authEnabled ?? get().authEnabled,
-            isAuthenticated: true,
-            authResolved: true,
-            isLoginModalOpen: false,
-            loginModalMessage: null,
-          });
-          const actionToReplay = pendingAuthAction;
-          pendingAuthAction = null;
-          if (actionToReplay) {
-            void actionToReplay();
-          } else {
-            notify('관리자 로그인되었습니다.', 'success');
-          }
-          return { ok: true };
-        } catch {
-          return { ok: false, error: '로그인 요청 중 오류가 발생했습니다.' };
-        }
-      },
-
       async logout() {
-        pendingAuthAction = null;
         try {
           await fetcher('/api/auth/logout', { method: 'POST' });
         } catch {
           // Proceed with local sign-out state even if network request fails.
         }
-        set((state) => ({
-          isAuthenticated: state.authEnabled ? false : true,
-          authResolved: true,
+
+        try {
+          await offlineCache.clearAll();
+        } catch {
+          // Ignore offline cache cleanup errors.
+        }
+
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
+          try {
+            navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_USER_CACHES' });
+          } catch {
+            // Ignore service worker postMessage errors.
+          }
+        }
+
+        storeEpoch += 1;
+        keyEpochs.clear();
+        attemptedEnrichIds.clear();
+        activeOfflineUserId = null;
+        if (!deps.offlineCache) {
+          offlineCache = createDefaultOfflineCache();
+        }
+
+        set({
+          events: [],
+          readArticleIds: [],
+          bookmarks: [],
+          rules: [],
+          exclusionRules: [],
+          dismissedArticleIds: [],
+          settings: { ...DEFAULT_USER_SETTINGS },
+          keywordScores: [],
+          negativeAffinities: {},
+          defaultArticles: [],
+          dynamicArticlesByKey: {},
+          sourceStatuses: null,
+          activeDynamicQueries: [],
+          activeKeywordFilter: null,
+          searchQuery: '',
           showOnboardingOverride: false,
-        }));
-        notify('로그아웃되었습니다.', 'info');
+          offlineArticlesById: {},
+          savingOfflineIds: [],
+          isBatchSavingOffline: false,
+          currentUser: null,
+          isAuthenticated: false,
+          authResolved: true,
+          sessionExpired: false,
+        });
       },
 
       showToast(message: string, tone: ToastTone = 'info') {
@@ -592,6 +580,12 @@ export function createNewsStore(deps: StoreDeps = {}) {
             });
 
             await Promise.all([get().loadDefaultFeeds(false), get().syncDynamicFeeds(false)]);
+          } catch (err) {
+            if (err instanceof AuthRequiredError) {
+              markSessionExpired();
+              return;
+            }
+            throw err;
           } finally {
             hydratePromise = null;
           }
@@ -622,11 +616,15 @@ export function createNewsStore(deps: StoreDeps = {}) {
             });
           });
           const tasks: Promise<unknown>[] = [get().syncDynamicFeeds(false)];
-          if (get().authEnabled) {
+          if (get().currentUser) {
             tasks.push(get().checkAuthSession());
           }
           await Promise.all(tasks);
-        } catch {
+        } catch (err) {
+          if (err instanceof AuthRequiredError) {
+            markSessionExpired();
+            return;
+          }
           // Ignore transient background sync errors (e.g., temporary offline).
         }
       },
@@ -639,6 +637,13 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
         try {
           const response = await fetcher(url);
+          if (response.status === 401) {
+            if (requestId === latestDefaultRequestId) {
+              set({ isLoadingDefault: false });
+              markSessionExpired();
+            }
+            return;
+          }
           if (!response.ok) {
             throw new Error(`Failed to load default feeds (HTTP ${response.status})`);
           }
@@ -807,6 +812,10 @@ export function createNewsStore(deps: StoreDeps = {}) {
                 params.set('refresh', '1');
               }
               const response = await fetcher(`/api/feeds/search?${params.toString()}`);
+              if (response.status === 401) {
+                markSessionExpired();
+                continue;
+              }
               if (!response.ok) {
                 continue;
               }
@@ -866,13 +875,6 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async completeOnboarding(rawKeywords: string[]) {
-        if (
-          !requireAuthForMutation('관심 키워드를 저장하려면 로그인이 필요합니다.', () =>
-            get().completeOnboarding(rawKeywords)
-          )
-        ) {
-          return;
-        }
         const validKeywords: Array<{ normalized: string; displayLabel: string }> = [];
         const seen = new Set<string>();
 
@@ -890,60 +892,57 @@ export function createNewsStore(deps: StoreDeps = {}) {
           }
         }
 
-        const completed = await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            const timestamp = now();
-            const currentRules = get().rules;
-            const unmutedKeys = new Set<string>();
-            const addedEvents: InteractionEvent[] = [];
+        const completed = await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          const timestamp = now();
+          const currentRules = get().rules;
+          const unmutedKeys = new Set<string>();
+          const addedEvents: InteractionEvent[] = [];
 
-            for (const { normalized, displayLabel } of validKeywords) {
-              const existingRule = currentRules.find(
-                (rule) => normalizeKeyword(rule.keyword) === normalized
-              );
-              if (existingRule?.status === 'muted') {
-                await repo.deleteKeywordRule(normalized);
-                unmutedKeys.add(normalized);
-              }
-
-              const event: InteractionEvent = {
-                id: createId('ev', timestamp),
-                articleId: `manual:${normalized}`,
-                keywords: [displayLabel],
-                weight: EVENT_WEIGHTS.manual_boost,
-                type: 'manual_boost',
-                timestamp,
-              };
-              await repo.addEvent(event);
-              addedEvents.push(event);
+          for (const { normalized, displayLabel } of validKeywords) {
+            const existingRule = currentRules.find(
+              (rule) => normalizeKeyword(rule.keyword) === normalized
+            );
+            if (existingRule?.status === 'muted') {
+              await repo.deleteKeywordRule(normalized);
+              unmutedKeys.add(normalized);
             }
 
-            const nextSettings: UserSettings = {
-              ...get().settings,
-              onboardingCompleted: true,
+            const event: InteractionEvent = {
+              id: createId('ev', timestamp),
+              articleId: `manual:${normalized}`,
+              keywords: [displayLabel],
+              weight: EVENT_WEIGHTS.manual_boost,
+              type: 'manual_boost',
+              timestamp,
             };
-            await repo.saveSettings(nextSettings);
+            await repo.addEvent(event);
+            addedEvents.push(event);
+          }
 
-            set((state) => {
-              const events =
-                addedEvents.length > 0 ? [...state.events, ...addedEvents] : state.events;
-              const rules =
-                unmutedKeys.size > 0
-                  ? state.rules.filter((rule) => !unmutedKeys.has(normalizeKeyword(rule.keyword)))
-                  : state.rules;
-              return {
-                events,
-                rules,
-                settings: nextSettings,
-                showOnboardingOverride: false,
-                ...computeAffinityState(events, rules, nextSettings, timestamp),
-              };
-            });
-            return true;
-          },
-          () => get().completeOnboarding(rawKeywords)
-        );
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            onboardingCompleted: true,
+          };
+          await repo.saveSettings(nextSettings);
+
+          set((state) => {
+            const events =
+              addedEvents.length > 0 ? [...state.events, ...addedEvents] : state.events;
+            const rules =
+              unmutedKeys.size > 0
+                ? state.rules.filter((rule) => !unmutedKeys.has(normalizeKeyword(rule.keyword)))
+                : state.rules;
+            return {
+              events,
+              rules,
+              settings: nextSettings,
+              showOnboardingOverride: false,
+              ...computeAffinityState(events, rules, nextSettings, timestamp),
+            };
+          });
+          return true;
+        });
 
         if (completed) {
           await get().syncDynamicFeeds(false);
@@ -951,13 +950,6 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       reopenOnboarding() {
-        if (
-          !requireAuthForMutation('초기 키워드 설정을 열려면 로그인이 필요합니다.', () =>
-            get().reopenOnboarding()
-          )
-        ) {
-          return;
-        }
         set({ showOnboardingOverride: true });
       },
 
@@ -966,10 +958,6 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async recordArticleClick(article: Article) {
-        // Keep article reading frictionless for guests; only persist clicks when authenticated.
-        if (get().authEnabled && !get().isAuthenticated) {
-          return;
-        }
         const clickResult = await enqueueMutation(async () => {
           const timestamp = now();
           const currentState = get();
@@ -997,7 +985,7 @@ export function createNewsStore(deps: StoreDeps = {}) {
             added = await repo.addEvent(event);
           } catch (err) {
             if (err instanceof AuthRequiredError) {
-              set({ authEnabled: true, isAuthenticated: false, authResolved: true });
+              markSessionExpired();
               return { event: null, serverDuplicate: false };
             }
             throw err;
@@ -1041,61 +1029,51 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async toggleLike(article: Article) {
-        if (
-          !requireAuthForMutation('좋아요를 저장하려면 로그인이 필요합니다.', () =>
-            get().toggleLike(article)
-          )
-        ) {
-          return;
-        }
-        const result = await runProtectedMutation(
-          async () => {
-            const currentlyLiked = get().events.some(
-              (event) => event.articleId === article.id && event.type === 'like'
-            );
-            const repo = await getRepo();
-            const timestamp = now();
+        const result = await runProtectedMutation(async () => {
+          const currentlyLiked = get().events.some(
+            (event) => event.articleId === article.id && event.type === 'like'
+          );
+          const repo = await getRepo();
+          const timestamp = now();
 
-            if (currentlyLiked) {
-              await repo.removeEventsByArticleAndType(article.id, 'like');
-              set((state) => {
-                const events = state.events.filter(
-                  (event) => !(event.articleId === article.id && event.type === 'like')
-                );
-                return {
-                  events,
-                  ...computeAffinityState(events, state.rules, state.settings, timestamp),
-                };
-              });
-              notify('좋아요를 취소했습니다.', 'info');
-              return { event: null as InteractionEvent | null, serverDuplicate: false };
-            }
-
-            const event: InteractionEvent = {
-              id: createId('ev', timestamp),
-              articleId: article.id,
-              keywords: resolveArticleKeywords(article, get().keywordScores),
-              weight: EVENT_WEIGHTS.like,
-              type: 'like',
-              timestamp,
-            };
-            const added = await repo.addEvent(event);
-            if (added === false) {
-              return { event: null, serverDuplicate: true };
-            }
-
+          if (currentlyLiked) {
+            await repo.removeEventsByArticleAndType(article.id, 'like');
             set((state) => {
-              const events = [...state.events, event];
+              const events = state.events.filter(
+                (event) => !(event.articleId === article.id && event.type === 'like')
+              );
               return {
                 events,
                 ...computeAffinityState(events, state.rules, state.settings, timestamp),
               };
             });
-            notify('좋아요가 반영되었습니다.', 'success');
-            return { event, serverDuplicate: false };
-          },
-          () => get().toggleLike(article)
-        );
+            notify('좋아요를 취소했습니다.', 'info');
+            return { event: null as InteractionEvent | null, serverDuplicate: false };
+          }
+
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: article.id,
+            keywords: resolveArticleKeywords(article, get().keywordScores),
+            weight: EVENT_WEIGHTS.like,
+            type: 'like',
+            timestamp,
+          };
+          const added = await repo.addEvent(event);
+          if (added === false) {
+            return { event: null, serverDuplicate: true };
+          }
+
+          set((state) => {
+            const events = [...state.events, event];
+            return {
+              events,
+              ...computeAffinityState(events, state.rules, state.settings, timestamp),
+            };
+          });
+          notify('좋아요가 반영되었습니다.', 'success');
+          return { event, serverDuplicate: false };
+        });
 
         if (result?.serverDuplicate) {
           void get().syncFromServer();
@@ -1112,92 +1090,79 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async toggleBookmark(article: Article) {
-        if (
-          !requireAuthForMutation('북마크를 저장하려면 로그인이 필요합니다.', () =>
-            get().toggleBookmark(article)
-          )
-        ) {
-          return;
-        }
-        const result = await runProtectedMutation(
-          async () => {
-            const currentlyBookmarked = get().bookmarks.some(
-              (bookmark) => bookmark.articleId === article.id
-            );
-            const repo = await getRepo();
-            const timestamp = now();
+        const result = await runProtectedMutation(async () => {
+          const currentlyBookmarked = get().bookmarks.some(
+            (bookmark) => bookmark.articleId === article.id
+          );
+          const repo = await getRepo();
+          const timestamp = now();
 
-            if (currentlyBookmarked) {
-              await Promise.all([
-                repo.removeBookmark(article.id),
-                repo.removeEventsByArticleAndType(article.id, 'bookmark'),
-              ]);
-              set((state) => {
-                const bookmarks = state.bookmarks.filter((item) => item.articleId !== article.id);
-                const events = state.events.filter(
-                  (event) => !(event.articleId === article.id && event.type === 'bookmark')
-                );
-                return {
-                  bookmarks,
-                  events,
-                  ...computeAffinityState(events, state.rules, state.settings, timestamp),
-                };
-              });
-              notify('북마크에서 제거했습니다.', 'info');
-              return { event: null as InteractionEvent | null, serverDuplicate: false };
-            }
-
-            const bookmark: BookmarkedArticle = {
-              articleId: article.id,
-              article: {
-                ...article,
-                keywords: [...article.keywords],
-              },
-              bookmarkedAt: timestamp,
-            };
-            const event: InteractionEvent = {
-              id: createId('ev', timestamp),
-              articleId: article.id,
-              keywords: resolveArticleKeywords(article, get().keywordScores),
-              weight: EVENT_WEIGHTS.bookmark,
-              type: 'bookmark',
-              timestamp,
-            };
-
-            const [, added] = await Promise.all([
-              repo.saveBookmark(bookmark),
-              repo.addEvent(event),
+          if (currentlyBookmarked) {
+            await Promise.all([
+              repo.removeBookmark(article.id),
+              repo.removeEventsByArticleAndType(article.id, 'bookmark'),
             ]);
-
-            if (added === false) {
-              set((state) => ({
-                bookmarks: [
-                  bookmark,
-                  ...state.bookmarks.filter((item) => item.articleId !== article.id),
-                ].sort((a, b) => b.bookmarkedAt - a.bookmarkedAt),
-              }));
-              persistOfflineStateSnapshot();
-              return { event: null, serverDuplicate: true };
-            }
-
             set((state) => {
-              const bookmarks = [
-                bookmark,
-                ...state.bookmarks.filter((item) => item.articleId !== article.id),
-              ].sort((a, b) => b.bookmarkedAt - a.bookmarkedAt);
-              const events = [...state.events, event];
+              const bookmarks = state.bookmarks.filter((item) => item.articleId !== article.id);
+              const events = state.events.filter(
+                (event) => !(event.articleId === article.id && event.type === 'bookmark')
+              );
               return {
                 bookmarks,
                 events,
                 ...computeAffinityState(events, state.rules, state.settings, timestamp),
               };
             });
-            notify('북마크에 저장했습니다.', 'success');
+            notify('북마크에서 제거했습니다.', 'info');
+            return { event: null as InteractionEvent | null, serverDuplicate: false };
+          }
+
+          const bookmark: BookmarkedArticle = {
+            articleId: article.id,
+            article: {
+              ...article,
+              keywords: [...article.keywords],
+            },
+            bookmarkedAt: timestamp,
+          };
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: article.id,
+            keywords: resolveArticleKeywords(article, get().keywordScores),
+            weight: EVENT_WEIGHTS.bookmark,
+            type: 'bookmark',
+            timestamp,
+          };
+
+          const [, added] = await Promise.all([repo.saveBookmark(bookmark), repo.addEvent(event)]);
+
+          if (added === false) {
+            set((state) => ({
+              bookmarks: [
+                bookmark,
+                ...state.bookmarks.filter((item) => item.articleId !== article.id),
+              ].sort((a, b) => b.bookmarkedAt - a.bookmarkedAt),
+            }));
             persistOfflineStateSnapshot();
-            return { event, serverDuplicate: false };
-          },
-          () => get().toggleBookmark(article)
-        );
+            return { event: null, serverDuplicate: true };
+          }
+
+          set((state) => {
+            const bookmarks = [
+              bookmark,
+              ...state.bookmarks.filter((item) => item.articleId !== article.id),
+            ].sort((a, b) => b.bookmarkedAt - a.bookmarkedAt);
+            const events = [...state.events, event];
+            return {
+              bookmarks,
+              events,
+              ...computeAffinityState(events, state.rules, state.settings, timestamp),
+            };
+          });
+          notify('북마크에 저장했습니다.', 'success');
+          persistOfflineStateSnapshot();
+          return { event, serverDuplicate: false };
+        });
 
         if (result?.serverDuplicate) {
           void get().syncFromServer();
@@ -1214,72 +1179,55 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async dismissArticle(article: Article, quickExclusion?: QuickExclusionInput) {
-        if (
-          !requireAuthForMutation('기사 숨김 및 제외 규칙을 적용하려면 로그인이 필요합니다.', () =>
-            get().dismissArticle(article, quickExclusion)
-          )
-        ) {
-          return;
-        }
-        await runProtectedMutation(
-          async () => {
-            const timestamp = now();
-            const repo = await getRepo();
-            const rule = quickExclusion ? buildExclusionRule(quickExclusion, timestamp) : null;
-            const dislikeEvent: InteractionEvent | null = rule
-              ? null
-              : {
-                  id: createId('ev', timestamp),
-                  articleId: article.id,
-                  keywords: resolveArticleKeywords(article),
-                  weight: EVENT_WEIGHTS.dislike,
-                  type: 'dislike',
-                  timestamp,
-                };
-
-            const writes: Promise<unknown>[] = [repo.addDismissedArticleId(article.id)];
-            if (rule) {
-              writes.push(repo.addExclusionRule(rule));
-            }
-            if (dislikeEvent) {
-              writes.push(repo.addEvent(dislikeEvent));
-            }
-            await Promise.all(writes);
-
-            set((state) => {
-              const dismissedArticleIds = state.dismissedArticleIds.includes(article.id)
-                ? state.dismissedArticleIds
-                : [...state.dismissedArticleIds, article.id];
-              const events = dislikeEvent ? [...state.events, dislikeEvent] : state.events;
-              const exclusionRules = rule ? [rule, ...state.exclusionRules] : state.exclusionRules;
-              return {
-                dismissedArticleIds,
-                events,
-                exclusionRules,
-                ...(dislikeEvent
-                  ? computeAffinityState(events, state.rules, state.settings, timestamp)
-                  : {}),
+        await runProtectedMutation(async () => {
+          const timestamp = now();
+          const repo = await getRepo();
+          const rule = quickExclusion ? buildExclusionRule(quickExclusion, timestamp) : null;
+          const dislikeEvent: InteractionEvent | null = rule
+            ? null
+            : {
+                id: createId('ev', timestamp),
+                articleId: article.id,
+                keywords: resolveArticleKeywords(article),
+                weight: EVENT_WEIGHTS.dislike,
+                type: 'dislike',
+                timestamp,
               };
-            });
-            notify(
-              rule
-                ? `"${rule.excludePhrase}" 제외 규칙이 적용되었습니다.`
-                : '기사를 피드에서 숨겼습니다.',
-              'info'
-            );
-          },
-          () => get().dismissArticle(article, quickExclusion)
-        );
+
+          const writes: Promise<unknown>[] = [repo.addDismissedArticleId(article.id)];
+          if (rule) {
+            writes.push(repo.addExclusionRule(rule));
+          }
+          if (dislikeEvent) {
+            writes.push(repo.addEvent(dislikeEvent));
+          }
+          await Promise.all(writes);
+
+          set((state) => {
+            const dismissedArticleIds = state.dismissedArticleIds.includes(article.id)
+              ? state.dismissedArticleIds
+              : [...state.dismissedArticleIds, article.id];
+            const events = dislikeEvent ? [...state.events, dislikeEvent] : state.events;
+            const exclusionRules = rule ? [rule, ...state.exclusionRules] : state.exclusionRules;
+            return {
+              dismissedArticleIds,
+              events,
+              exclusionRules,
+              ...(dislikeEvent
+                ? computeAffinityState(events, state.rules, state.settings, timestamp)
+                : {}),
+            };
+          });
+          notify(
+            rule
+              ? `"${rule.excludePhrase}" 제외 규칙이 적용되었습니다.`
+              : '기사를 피드에서 숨겼습니다.',
+            'info'
+          );
+        });
       },
 
       async addManualKeyword(rawKeyword: string) {
-        if (
-          !requireAuthForMutation('관심 키워드를 추가하려면 로그인이 필요합니다.', () =>
-            get().addManualKeyword(rawKeyword)
-          )
-        ) {
-          return;
-        }
         const displayLabel = rawKeyword.trim();
         const parsed = parseKeywordExpression(displayLabel);
         const normalized = normalizeKeyword(displayLabel);
@@ -1290,45 +1238,42 @@ export function createNewsStore(deps: StoreDeps = {}) {
           return;
         }
 
-        const added = await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            const timestamp = now();
-            const existingRule = get().rules.find(
-              (rule) => normalizeKeyword(rule.keyword) === normalized
-            );
-            const shouldUnmute = existingRule?.status === 'muted';
-            if (shouldUnmute) {
-              await repo.deleteKeywordRule(normalized);
-            }
+        const added = await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          const timestamp = now();
+          const existingRule = get().rules.find(
+            (rule) => normalizeKeyword(rule.keyword) === normalized
+          );
+          const shouldUnmute = existingRule?.status === 'muted';
+          if (shouldUnmute) {
+            await repo.deleteKeywordRule(normalized);
+          }
 
-            const event: InteractionEvent = {
-              id: createId('ev', timestamp),
-              articleId: `manual:${normalized}`,
-              keywords: [displayLabel],
-              weight: EVENT_WEIGHTS.manual_boost,
-              type: 'manual_boost',
-              timestamp,
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: `manual:${normalized}`,
+            keywords: [displayLabel],
+            weight: EVENT_WEIGHTS.manual_boost,
+            type: 'manual_boost',
+            timestamp,
+          };
+          await repo.addEvent(event);
+
+          set((state) => {
+            const rules = shouldUnmute
+              ? state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== normalized)
+              : state.rules;
+            const events = [...state.events, event];
+            return {
+              rules,
+              events,
+              ...computeAffinityState(events, rules, state.settings, timestamp),
             };
-            await repo.addEvent(event);
-
-            set((state) => {
-              const rules = shouldUnmute
-                ? state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== normalized)
-                : state.rules;
-              const events = [...state.events, event];
-              return {
-                rules,
-                events,
-                ...computeAffinityState(events, rules, state.settings, timestamp),
-              };
-            });
-            notify(`"${displayLabel}" 키워드를 추가했습니다.`, 'success');
-            persistOfflineStateSnapshot();
-            return true;
-          },
-          () => get().addManualKeyword(rawKeyword)
-        );
+          });
+          notify(`"${displayLabel}" 키워드를 추가했습니다.`, 'success');
+          persistOfflineStateSnapshot();
+          return true;
+        });
 
         if (added) {
           await get().syncDynamicFeeds(false);
@@ -1336,13 +1281,6 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async renameKeyword(oldKeyword: string, newDisplayLabel: string) {
-        if (
-          !requireAuthForMutation('키워드를 수정하려면 로그인이 필요합니다.', () =>
-            get().renameKeyword(oldKeyword, newDisplayLabel)
-          )
-        ) {
-          return;
-        }
         const oldNorm = normalizeKeyword(oldKeyword);
         const newTrimmed = newDisplayLabel.trim();
         const parsedNew = parseKeywordExpression(newTrimmed);
@@ -1354,44 +1292,41 @@ export function createNewsStore(deps: StoreDeps = {}) {
           return;
         }
 
-        const renamed = await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            await repo.renameKeyword(oldKeyword, newTrimmed);
-            const [events, rules, exclusionRules] = await Promise.all([
-              repo.getEvents(),
-              repo.getKeywordRules(),
-              repo.getExclusionRules(),
-            ]);
+        const renamed = await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          await repo.renameKeyword(oldKeyword, newTrimmed);
+          const [events, rules, exclusionRules] = await Promise.all([
+            repo.getEvents(),
+            repo.getKeywordRules(),
+            repo.getExclusionRules(),
+          ]);
 
-            if (oldNorm !== newNorm) {
-              keyEpochs.set(oldNorm, (keyEpochs.get(oldNorm) ?? 0) + 1);
-            }
+          if (oldNorm !== newNorm) {
+            keyEpochs.set(oldNorm, (keyEpochs.get(oldNorm) ?? 0) + 1);
+          }
 
-            set((state) => {
-              const activeKeywordFilter =
-                state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === oldNorm
-                  ? newNorm
-                  : state.activeKeywordFilter;
-              const dynamicArticlesByKey =
-                oldNorm !== newNorm
-                  ? pruneDynamicCacheForKeyword(state.dynamicArticlesByKey, oldNorm)
-                  : state.dynamicArticlesByKey;
-              return {
-                events,
-                rules,
-                exclusionRules,
-                activeKeywordFilter,
-                dynamicArticlesByKey,
-                activeDynamicQueries: getActiveDynamicQueries(),
-                ...computeAffinityState(events, rules, state.settings, now()),
-              };
-            });
-            notify(`키워드를 "${newTrimmed}"(으)로 변경했습니다.`, 'success');
-            return true;
-          },
-          () => get().renameKeyword(oldKeyword, newDisplayLabel)
-        );
+          set((state) => {
+            const activeKeywordFilter =
+              state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === oldNorm
+                ? newNorm
+                : state.activeKeywordFilter;
+            const dynamicArticlesByKey =
+              oldNorm !== newNorm
+                ? pruneDynamicCacheForKeyword(state.dynamicArticlesByKey, oldNorm)
+                : state.dynamicArticlesByKey;
+            return {
+              events,
+              rules,
+              exclusionRules,
+              activeKeywordFilter,
+              dynamicArticlesByKey,
+              activeDynamicQueries: getActiveDynamicQueries(),
+              ...computeAffinityState(events, rules, state.settings, now()),
+            };
+          });
+          notify(`키워드를 "${newTrimmed}"(으)로 변경했습니다.`, 'success');
+          return true;
+        });
 
         if (renamed) {
           await get().syncDynamicFeeds(false);
@@ -1399,49 +1334,39 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async deleteKeyword(keyword: string) {
-        if (
-          !requireAuthForMutation('키워드를 삭제하려면 로그인이 필요합니다.', () =>
-            get().deleteKeyword(keyword)
-          )
-        ) {
-          return;
-        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
         }
 
-        const deleted = await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            await repo.deleteKeyword(keyword);
-            const [events, rules] = await Promise.all([repo.getEvents(), repo.getKeywordRules()]);
+        const deleted = await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          await repo.deleteKeyword(keyword);
+          const [events, rules] = await Promise.all([repo.getEvents(), repo.getKeywordRules()]);
 
-            keyEpochs.set(norm, (keyEpochs.get(norm) ?? 0) + 1);
+          keyEpochs.set(norm, (keyEpochs.get(norm) ?? 0) + 1);
 
-            set((state) => {
-              const activeKeywordFilter =
-                state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
-                  ? null
-                  : state.activeKeywordFilter;
-              const dynamicArticlesByKey = pruneDynamicCacheForKeyword(
-                state.dynamicArticlesByKey,
-                norm
-              );
-              return {
-                events,
-                rules,
-                activeKeywordFilter,
-                dynamicArticlesByKey,
-                activeDynamicQueries: getActiveDynamicQueries(),
-                ...computeAffinityState(events, rules, state.settings, now()),
-              };
-            });
-            notify('키워드를 삭제했습니다.', 'info');
-            return true;
-          },
-          () => get().deleteKeyword(keyword)
-        );
+          set((state) => {
+            const activeKeywordFilter =
+              state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
+                ? null
+                : state.activeKeywordFilter;
+            const dynamicArticlesByKey = pruneDynamicCacheForKeyword(
+              state.dynamicArticlesByKey,
+              norm
+            );
+            return {
+              events,
+              rules,
+              activeKeywordFilter,
+              dynamicArticlesByKey,
+              activeDynamicQueries: getActiveDynamicQueries(),
+              ...computeAffinityState(events, rules, state.settings, now()),
+            };
+          });
+          notify('키워드를 삭제했습니다.', 'info');
+          return true;
+        });
 
         if (deleted) {
           await get().syncDynamicFeeds(false);
@@ -1449,45 +1374,35 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async adjustKeywordBoost(keyword: string, displayLabel: string, weightDelta: number) {
-        if (
-          !requireAuthForMutation('키워드 점수를 조정하려면 로그인이 필요합니다.', () =>
-            get().adjustKeywordBoost(keyword, displayLabel, weightDelta)
-          )
-        ) {
-          return;
-        }
         const norm = normalizeKeyword(keyword);
         if (!norm || !Number.isFinite(weightDelta) || weightDelta === 0) {
           return;
         }
 
-        const adjusted = await runProtectedMutation(
-          async () => {
-            const trimmedLabel = displayLabel.trim() || keyword.trim() || norm;
-            const timestamp = now();
-            const event: InteractionEvent = {
-              id: createId('ev', timestamp),
-              articleId: `admin-adjust:${norm}:${timestamp}`,
-              keywords: [trimmedLabel],
-              weight: weightDelta,
-              type: weightDelta >= 0 ? 'manual_boost' : 'dislike',
-              timestamp,
+        const adjusted = await runProtectedMutation(async () => {
+          const trimmedLabel = displayLabel.trim() || keyword.trim() || norm;
+          const timestamp = now();
+          const event: InteractionEvent = {
+            id: createId('ev', timestamp),
+            articleId: `admin-adjust:${norm}:${timestamp}`,
+            keywords: [trimmedLabel],
+            weight: weightDelta,
+            type: weightDelta >= 0 ? 'manual_boost' : 'dislike',
+            timestamp,
+          };
+
+          const repo = await getRepo();
+          await repo.addEvent(event);
+
+          set((state) => {
+            const events = [...state.events, event];
+            return {
+              events,
+              ...computeAffinityState(events, state.rules, state.settings, timestamp),
             };
-
-            const repo = await getRepo();
-            await repo.addEvent(event);
-
-            set((state) => {
-              const events = [...state.events, event];
-              return {
-                events,
-                ...computeAffinityState(events, state.rules, state.settings, timestamp),
-              };
-            });
-            return true;
-          },
-          () => get().adjustKeywordBoost(keyword, displayLabel, weightDelta)
-        );
+          });
+          return true;
+        });
 
         if (adjusted) {
           await get().syncDynamicFeeds(false);
@@ -1495,57 +1410,47 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async togglePinKeyword(keyword: string, displayLabel: string) {
-        if (
-          !requireAuthForMutation('키워드 고정 설정을 변경하려면 로그인이 필요합니다.', () =>
-            get().togglePinKeyword(keyword, displayLabel)
-          )
-        ) {
-          return;
-        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
         }
 
-        const shouldSync = await runProtectedMutation(
-          async () => {
-            const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
-            const repo = await getRepo();
-            const timestamp = now();
+        const shouldSync = await runProtectedMutation(async () => {
+          const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
+          const repo = await getRepo();
+          const timestamp = now();
 
-            if (existing?.status === 'pinned') {
-              await repo.deleteKeywordRule(norm);
-              set((state) => {
-                const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
-                return {
-                  rules,
-                  ...computeAffinityState(state.events, rules, state.settings, timestamp),
-                };
-              });
-              notify(`"${displayLabel}" 고정을 해제했습니다.`, 'info');
-              return false;
-            }
-
-            const rule: KeywordRule = {
-              keyword: norm,
-              displayLabel: displayLabel.trim() || existing?.displayLabel || norm,
-              status: 'pinned',
-              updatedAt: timestamp,
-            };
-            await repo.upsertKeywordRule(rule);
-
+          if (existing?.status === 'pinned') {
+            await repo.deleteKeywordRule(norm);
             set((state) => {
-              const rules = upsertRuleInList(state.rules, rule);
+              const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
               return {
                 rules,
                 ...computeAffinityState(state.events, rules, state.settings, timestamp),
               };
             });
-            notify(`"${rule.displayLabel}" 키워드를 상단 고정했습니다.`, 'success');
-            return true;
-          },
-          () => get().togglePinKeyword(keyword, displayLabel)
-        );
+            notify(`"${displayLabel}" 고정을 해제했습니다.`, 'info');
+            return false;
+          }
+
+          const rule: KeywordRule = {
+            keyword: norm,
+            displayLabel: displayLabel.trim() || existing?.displayLabel || norm,
+            status: 'pinned',
+            updatedAt: timestamp,
+          };
+          await repo.upsertKeywordRule(rule);
+
+          set((state) => {
+            const rules = upsertRuleInList(state.rules, rule);
+            return {
+              rules,
+              ...computeAffinityState(state.events, rules, state.settings, timestamp),
+            };
+          });
+          notify(`"${rule.displayLabel}" 키워드를 상단 고정했습니다.`, 'success');
+          return true;
+        });
 
         if (shouldSync) {
           await get().syncDynamicFeeds(false);
@@ -1553,86 +1458,65 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async muteKeyword(keyword: string, displayLabel?: string) {
-        if (
-          !requireAuthForMutation('키워드를 숨기려면 로그인이 필요합니다.', () =>
-            get().muteKeyword(keyword, displayLabel)
-          )
-        ) {
-          return;
-        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
         }
 
-        await runProtectedMutation(
-          async () => {
-            const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
-            const timestamp = now();
-            const rule: KeywordRule = {
-              keyword: norm,
-              displayLabel:
-                displayLabel?.trim() || existing?.displayLabel || keyword.trim() || norm,
-              status: 'muted',
-              updatedAt: timestamp,
+        await runProtectedMutation(async () => {
+          const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
+          const timestamp = now();
+          const rule: KeywordRule = {
+            keyword: norm,
+            displayLabel: displayLabel?.trim() || existing?.displayLabel || keyword.trim() || norm,
+            status: 'muted',
+            updatedAt: timestamp,
+          };
+
+          const repo = await getRepo();
+          await repo.upsertKeywordRule(rule);
+
+          set((state) => {
+            const rules = upsertRuleInList(state.rules, rule);
+            const activeKeywordFilter =
+              state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
+                ? null
+                : state.activeKeywordFilter;
+            return {
+              rules,
+              activeKeywordFilter,
+              ...computeAffinityState(state.events, rules, state.settings, timestamp),
             };
-
-            const repo = await getRepo();
-            await repo.upsertKeywordRule(rule);
-
-            set((state) => {
-              const rules = upsertRuleInList(state.rules, rule);
-              const activeKeywordFilter =
-                state.activeKeywordFilter && normalizeKeyword(state.activeKeywordFilter) === norm
-                  ? null
-                  : state.activeKeywordFilter;
-              return {
-                rules,
-                activeKeywordFilter,
-                ...computeAffinityState(state.events, rules, state.settings, timestamp),
-              };
-            });
-            notify(`"${rule.displayLabel}" 키워드를 숨겼습니다.`, 'info');
-          },
-          () => get().muteKeyword(keyword, displayLabel)
-        );
+          });
+          notify(`"${rule.displayLabel}" 키워드를 숨겼습니다.`, 'info');
+        });
       },
 
       async unmuteKeyword(keyword: string) {
-        if (
-          !requireAuthForMutation('숨긴 키워드를 복원하려면 로그인이 필요합니다.', () =>
-            get().unmuteKeyword(keyword)
-          )
-        ) {
-          return;
-        }
         const norm = normalizeKeyword(keyword);
         if (!norm) {
           return;
         }
 
-        const shouldSync = await runProtectedMutation(
-          async () => {
-            const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
-            if (!existing || existing.status !== 'muted') {
-              return false;
-            }
+        const shouldSync = await runProtectedMutation(async () => {
+          const existing = get().rules.find((rule) => normalizeKeyword(rule.keyword) === norm);
+          if (!existing || existing.status !== 'muted') {
+            return false;
+          }
 
-            const repo = await getRepo();
-            await repo.deleteKeywordRule(norm);
+          const repo = await getRepo();
+          await repo.deleteKeywordRule(norm);
 
-            set((state) => {
-              const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
-              return {
-                rules,
-                ...computeAffinityState(state.events, rules, state.settings, now()),
-              };
-            });
-            notify(`"${existing.displayLabel}" 키워드를 복원했습니다.`, 'success');
-            return true;
-          },
-          () => get().unmuteKeyword(keyword)
-        );
+          set((state) => {
+            const rules = state.rules.filter((rule) => normalizeKeyword(rule.keyword) !== norm);
+            return {
+              rules,
+              ...computeAffinityState(state.events, rules, state.settings, now()),
+            };
+          });
+          notify(`"${existing.displayLabel}" 키워드를 복원했습니다.`, 'success');
+          return true;
+        });
 
         if (shouldSync) {
           await get().syncDynamicFeeds(false);
@@ -1640,31 +1524,21 @@ export function createNewsStore(deps: StoreDeps = {}) {
       },
 
       async setHalfLifeDays(days: number) {
-        if (
-          !requireAuthForMutation('반감기 설정을 변경하려면 로그인이 필요합니다.', () =>
-            get().setHalfLifeDays(days)
-          )
-        ) {
-          return;
-        }
-        const updated = await runProtectedMutation(
-          async () => {
-            const halfLifeDays = clampHalfLifeDays(days);
-            const repo = await getRepo();
-            const nextSettings: UserSettings = {
-              ...get().settings,
-              halfLifeDays,
-            };
-            await repo.saveSettings(nextSettings);
+        const updated = await runProtectedMutation(async () => {
+          const halfLifeDays = clampHalfLifeDays(days);
+          const repo = await getRepo();
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            halfLifeDays,
+          };
+          await repo.saveSettings(nextSettings);
 
-            set((state) => ({
-              settings: nextSettings,
-              ...computeAffinityState(state.events, state.rules, nextSettings, now()),
-            }));
-            return true;
-          },
-          () => get().setHalfLifeDays(days)
-        );
+          set((state) => ({
+            settings: nextSettings,
+            ...computeAffinityState(state.events, state.rules, nextSettings, now()),
+          }));
+          return true;
+        });
 
         if (updated) {
           await get().syncDynamicFeeds(false);
@@ -1673,156 +1547,96 @@ export function createNewsStore(deps: StoreDeps = {}) {
 
       async setColorTheme(colorTheme: ColorThemeId) {
         if (!isValidColorTheme(colorTheme)) return;
-        if (
-          !requireAuthForMutation('컬러 테마를 변경하려면 로그인이 필요합니다.', () =>
-            get().setColorTheme(colorTheme)
-          )
-        ) {
-          return;
-        }
-        await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            const nextSettings: UserSettings = {
-              ...get().settings,
-              colorTheme,
-            };
-            await repo.saveSettings(nextSettings);
-            applyThemeToDocument(nextSettings.colorTheme, nextSettings.themeMode);
-            set({ settings: nextSettings });
-            const label =
-              COLOR_THEME_OPTIONS.find((item) => item.id === colorTheme)?.name ?? colorTheme;
-            notify(`${label} 테마가 적용되었습니다.`, 'success');
-          },
-          () => get().setColorTheme(colorTheme)
-        );
+        await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            colorTheme,
+          };
+          await repo.saveSettings(nextSettings);
+          applyThemeToDocument(nextSettings.colorTheme, nextSettings.themeMode);
+          set({ settings: nextSettings });
+          const label =
+            COLOR_THEME_OPTIONS.find((item) => item.id === colorTheme)?.name ?? colorTheme;
+          notify(`${label} 테마가 적용되었습니다.`, 'success');
+        });
       },
 
       async setThemeMode(themeMode: ThemeMode) {
         if (!isValidThemeMode(themeMode)) return;
-        if (
-          !requireAuthForMutation('외관 모드를 변경하려면 로그인이 필요합니다.', () =>
-            get().setThemeMode(themeMode)
-          )
-        ) {
-          return;
-        }
-        await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            const nextSettings: UserSettings = {
-              ...get().settings,
-              themeMode,
-            };
-            await repo.saveSettings(nextSettings);
-            applyThemeToDocument(nextSettings.colorTheme, nextSettings.themeMode);
-            set({ settings: nextSettings });
-            const modeLabel =
-              themeMode === 'dark'
-                ? '다크 모드'
-                : themeMode === 'light'
-                  ? '라이트 모드'
-                  : '시스템 설정';
-            notify(`${modeLabel}가 적용되었습니다.`, 'success');
-          },
-          () => get().setThemeMode(themeMode)
-        );
+        await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          const nextSettings: UserSettings = {
+            ...get().settings,
+            themeMode,
+          };
+          await repo.saveSettings(nextSettings);
+          applyThemeToDocument(nextSettings.colorTheme, nextSettings.themeMode);
+          set({ settings: nextSettings });
+          const modeLabel =
+            themeMode === 'dark'
+              ? '다크 모드'
+              : themeMode === 'light'
+                ? '라이트 모드'
+                : '시스템 설정';
+          notify(`${modeLabel}가 적용되었습니다.`, 'success');
+        });
       },
 
       async resetHistory() {
-        if (
-          !requireAuthForMutation('관심 기록을 초기화하려면 로그인이 필요합니다.', () =>
-            get().resetHistory()
-          )
-        ) {
-          return;
-        }
-        await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            await repo.clearEvents();
-            storeEpoch += 1;
+        await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          await repo.clearEvents();
+          storeEpoch += 1;
 
-            set((state) => ({
-              events: [],
-              readArticleIds: [],
-              dynamicArticlesByKey: {},
-              activeKeywordFilter: null,
-              activeDynamicQueries: getActiveDynamicQueries(),
-              ...computeAffinityState([], state.rules, state.settings, now()),
-            }));
-            notify('관심 기록이 초기화되었습니다.', 'info');
-          },
-          () => get().resetHistory()
-        );
+          set((state) => ({
+            events: [],
+            readArticleIds: [],
+            dynamicArticlesByKey: {},
+            activeKeywordFilter: null,
+            activeDynamicQueries: getActiveDynamicQueries(),
+            ...computeAffinityState([], state.rules, state.settings, now()),
+          }));
+          notify('관심 기록이 초기화되었습니다.', 'info');
+        });
       },
 
       async addExclusionRule(input: QuickExclusionInput) {
-        if (
-          !requireAuthForMutation('제외 규칙을 추가하려면 로그인이 필요합니다.', () =>
-            get().addExclusionRule(input)
-          )
-        ) {
-          return;
-        }
-        await runProtectedMutation(
-          async () => {
-            const rule = buildExclusionRule(input, now());
-            if (!rule) {
-              return;
-            }
+        await runProtectedMutation(async () => {
+          const rule = buildExclusionRule(input, now());
+          if (!rule) {
+            return;
+          }
 
-            const repo = await getRepo();
-            await repo.addExclusionRule(rule);
+          const repo = await getRepo();
+          await repo.addExclusionRule(rule);
 
-            set((state) => ({
-              exclusionRules: [rule, ...state.exclusionRules],
-            }));
-            notify(`"${rule.excludePhrase}" 제외 규칙을 추가했습니다.`, 'success');
-          },
-          () => get().addExclusionRule(input)
-        );
+          set((state) => ({
+            exclusionRules: [rule, ...state.exclusionRules],
+          }));
+          notify(`"${rule.excludePhrase}" 제외 규칙을 추가했습니다.`, 'success');
+        });
       },
 
       async deleteExclusionRule(id: string) {
-        if (
-          !requireAuthForMutation('제외 규칙을 삭제하려면 로그인이 필요합니다.', () =>
-            get().deleteExclusionRule(id)
-          )
-        ) {
-          return;
-        }
-        await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            await repo.deleteExclusionRule(id);
+        await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          await repo.deleteExclusionRule(id);
 
-            set((state) => ({
-              exclusionRules: state.exclusionRules.filter((rule) => rule.id !== id),
-            }));
-            notify('제외 규칙을 삭제했습니다.', 'info');
-          },
-          () => get().deleteExclusionRule(id)
-        );
+          set((state) => ({
+            exclusionRules: state.exclusionRules.filter((rule) => rule.id !== id),
+          }));
+          notify('제외 규칙을 삭제했습니다.', 'info');
+        });
       },
 
       async clearDismissedArticles() {
-        if (
-          !requireAuthForMutation('숨긴 기사를 초기화하려면 로그인이 필요합니다.', () =>
-            get().clearDismissedArticles()
-          )
-        ) {
-          return;
-        }
-        await runProtectedMutation(
-          async () => {
-            const repo = await getRepo();
-            await repo.clearDismissedArticleIds();
-            set({ dismissedArticleIds: [] });
-            notify('숨긴 기사를 모두 복원했습니다.', 'success');
-          },
-          () => get().clearDismissedArticles()
-        );
+        await runProtectedMutation(async () => {
+          const repo = await getRepo();
+          await repo.clearDismissedArticleIds();
+          set({ dismissedArticleIds: [] });
+          notify('숨긴 기사를 모두 복원했습니다.', 'success');
+        });
       },
 
       setSelectedCategory(category: FeedCategoryFilter) {

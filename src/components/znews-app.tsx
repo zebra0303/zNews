@@ -1,8 +1,10 @@
 'use client';
 
 import { ErrorBoundary } from '@zebra/core/client';
-import { ArrowUp } from 'lucide-react';
+import { AlertTriangle, ArrowUp, X } from 'lucide-react';
+import Link from 'next/link';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import type { AuthUser } from '@/domain/auth';
 import { normalizeKeyword } from '@/domain/keywords/normalizer';
 import type {
   Article,
@@ -18,7 +20,6 @@ import { type QuickExclusionInput, useNewsStore } from '@/store/use-news-store';
 import { FeedList } from './feed-list';
 import { HeaderBar } from './header-bar';
 import { InterestPanel } from './interest-panel';
-import { LoginModal } from './login-modal';
 import { MobileInterestDrawer } from './mobile-interest-drawer';
 import { OfflineReaderModal } from './offline-reader-modal';
 import { OnboardingModal } from './onboarding-modal';
@@ -34,16 +35,10 @@ const EMPTY_RANKED_FEED = {
 export interface ZNewsAppProps {
   initialSortOrder?: FeedSortOrder;
   initialLanguage?: FeedLanguageFilter;
-  initialAuthEnabled?: boolean;
-  initialAuthenticated?: boolean;
+  initialUser?: AuthUser | null;
 }
 
-export function ZNewsApp({
-  initialSortOrder,
-  initialLanguage,
-  initialAuthEnabled,
-  initialAuthenticated,
-}: ZNewsAppProps = {}) {
+export function ZNewsApp({ initialSortOrder, initialLanguage, initialUser }: ZNewsAppProps = {}) {
   const isHydrated = useNewsStore((s) => s.isHydrated);
   const events = useNewsStore((s) => s.events);
   const readArticleIds = useNewsStore((s) => s.readArticleIds);
@@ -66,21 +61,16 @@ export function ZNewsApp({
   const activeKeywordFilter = useNewsStore((s) => s.activeKeywordFilter);
   const searchQuery = useNewsStore((s) => s.searchQuery);
   const showOnboardingOverride = useNewsStore((s) => s.showOnboardingOverride);
-  const authEnabled = useNewsStore((s) => s.authEnabled);
-  const isAuthenticated = useNewsStore((s) => s.isAuthenticated);
+  const currentUser = useNewsStore((s) => s.currentUser);
   const authResolved = useNewsStore((s) => s.authResolved);
-  const isLoginModalOpen = useNewsStore((s) => s.isLoginModalOpen);
-  const loginModalMessage = useNewsStore((s) => s.loginModalMessage);
+  const sessionExpired = useNewsStore((s) => s.sessionExpired);
   const offlineArticlesById = useNewsStore((s) => s.offlineArticlesById);
   const savingOfflineIds = useNewsStore((s) => s.savingOfflineIds);
   const isBatchSavingOffline = useNewsStore((s) => s.isBatchSavingOffline);
 
   const hydrate = useNewsStore((s) => s.hydrate);
   const syncFromServer = useNewsStore((s) => s.syncFromServer);
-  const setAuthStatus = useNewsStore((s) => s.setAuthStatus);
-  const openLoginModal = useNewsStore((s) => s.openLoginModal);
-  const closeLoginModal = useNewsStore((s) => s.closeLoginModal);
-  const login = useNewsStore((s) => s.login);
+  const setCurrentUser = useNewsStore((s) => s.setCurrentUser);
   const logout = useNewsStore((s) => s.logout);
   const refreshAllFeeds = useNewsStore((s) => s.refreshAllFeeds);
   const enrichVisibleArticles = useNewsStore((s) => s.enrichVisibleArticles);
@@ -112,6 +102,7 @@ export function ZNewsApp({
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [readerArticle, setReaderArticle] = useState<Article | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [passwordBannerDismissed, setPasswordBannerDismissed] = useState(false);
   const lastSyncAtRef = useRef(0);
   const wasOfflineRef = useRef(false);
   const hasAutoPrefetchedRef = useRef(false);
@@ -133,13 +124,18 @@ export function ZNewsApp({
   }, []);
 
   useEffect(() => {
-    if (initialAuthEnabled !== undefined) {
-      setAuthStatus({
-        authEnabled: initialAuthEnabled,
-        authenticated: initialAuthenticated ?? !initialAuthEnabled,
-      });
+    if (initialUser !== undefined) {
+      setCurrentUser(initialUser);
     }
-  }, [initialAuthEnabled, initialAuthenticated, setAuthStatus]);
+  }, [initialUser, setCurrentUser]);
+
+  useEffect(() => {
+    if (sessionExpired && typeof window !== 'undefined') {
+      // Full navigation ensures RSC cache and client state reset cleanly after session expiry.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign('/login?expired=1');
+    }
+  }, [sessionExpired]);
 
   useEffect(() => {
     void hydrate();
@@ -284,15 +280,8 @@ export function ZNewsApp({
 
   const mutedRules = useMemo(() => rules.filter((rule) => rule.status === 'muted'), [rules]);
 
-  const effectiveAuthEnabled = authResolved ? authEnabled : (initialAuthEnabled ?? authEnabled);
-  const effectiveAuthenticated = authResolved
-    ? isAuthenticated
-    : (initialAuthenticated ?? isAuthenticated);
-
-  const isOnboardingOpen =
-    isHydrated &&
-    (!effectiveAuthEnabled || effectiveAuthenticated) &&
-    (!settings.onboardingCompleted || showOnboardingOverride);
+  const effectiveUser = authResolved ? currentUser : (initialUser ?? currentUser);
+  const isOnboardingOpen = isHydrated && (!settings.onboardingCompleted || showOnboardingOverride);
 
   const handleOnboardingDismiss = useCallback(async () => {
     if (settings.onboardingCompleted) {
@@ -375,12 +364,14 @@ export function ZNewsApp({
     setIsMobileDrawerOpen(false);
     reopenOnboarding();
   }, [reopenOnboarding]);
-  const handleOpenLogin = useCallback(
-    () => openLoginModal('설정을 변경하거나 관리자 기능을 사용하려면 로그인하세요.'),
-    [openLoginModal]
-  );
   const handleLogout = useCallback(() => {
-    void logout();
+    void logout().then(() => {
+      if (typeof window !== 'undefined') {
+        // Full navigation ensures RSC cache and client state reset cleanly after logout.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign('/login');
+      }
+    });
   }, [logout]);
   const handleInstallPwa = useCallback(() => {
     void promptInstall();
@@ -459,11 +450,39 @@ export function ZNewsApp({
           onSearchQueryChange={setSearchQuery}
           onRefresh={handleRefresh}
           onOpenMobileInterests={handleOpenMobileInterests}
-          authEnabled={effectiveAuthEnabled}
-          isAuthenticated={effectiveAuthenticated}
-          onOpenLogin={handleOpenLogin}
+          currentUser={effectiveUser}
           onLogout={handleLogout}
         />
+
+        {effectiveUser?.mustChangePassword && !passwordBannerDismissed && (
+          <div
+            role="status"
+            className="border-b border-amber-200/90 bg-amber-50/95 dark:border-amber-400/25 dark:bg-amber-500/10"
+          >
+            <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-2 px-3.5 py-2 text-xs text-amber-900 sm:px-6 lg:px-8 dark:text-amber-200">
+              <div className="flex min-w-0 items-center gap-2">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate font-medium">
+                  임시 비밀번호를 사용 중입니다.{' '}
+                  <Link
+                    href="/admin#admin-account"
+                    className="font-bold underline hover:text-amber-950 dark:hover:text-white"
+                  >
+                    비밀번호 변경하기 →
+                  </Link>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordBannerDismissed(true)}
+                aria-label="비밀번호 변경 안내 닫기"
+                className="rounded p-1 text-amber-700 hover:bg-amber-200/60 dark:text-amber-300 dark:hover:bg-amber-400/20"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
 
         <main className="mx-auto max-w-[1320px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-10">
@@ -520,13 +539,6 @@ export function ZNewsApp({
           isOpen={isOnboardingOpen}
           onComplete={completeOnboarding}
           onDismiss={handleOnboardingDismiss}
-        />
-
-        <LoginModal
-          isOpen={isLoginModalOpen}
-          message={loginModalMessage}
-          onLogin={login}
-          onClose={closeLoginModal}
         />
 
         <OfflineReaderModal

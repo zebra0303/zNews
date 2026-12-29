@@ -1,191 +1,407 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  attachSlidingSessionCookieIfNeeded,
-  clearLoginFailures,
-  createSessionToken,
-  getClientRateLimitKey,
-  isLoginRateLimited,
-  parseVerifiedSessionToken,
-  recordLoginFailure,
-  resetLoginRateLimitsForTests,
-  SESSION_COOKIE_NAME,
-  SESSION_MAX_AGE_SECONDS,
-  SLIDING_SESSION_REFRESH_MS,
-  verifyAdminPassword,
-  verifySessionToken,
-} from './auth';
+import { POST as enrichRoute } from '@/app/api/articles/enrich/route';
+import { POST as readerRoute } from '@/app/api/articles/reader/route';
 import { POST as loginRoute } from '@/app/api/auth/login/route';
 import { POST as logoutRoute } from '@/app/api/auth/logout/route';
+import { POST as passwordRoute } from '@/app/api/auth/password/route';
 import { GET as sessionRoute } from '@/app/api/auth/session/route';
+import { POST as signupRoute } from '@/app/api/auth/signup/route';
+import { GET as defaultFeedsRoute } from '@/app/api/feeds/default/route';
+import { GET as searchFeedsRoute } from '@/app/api/feeds/search/route';
 import { POST as keywordExtractRoute } from '@/app/api/keywords/extract/route';
-import { POST as statePostRoute } from '@/app/api/state/route';
+import { GET as stateGetRoute, POST as statePostRoute } from '@/app/api/state/route';
+import {
+  applySlidingSessionIfNeeded,
+  clearLoginFailures,
+  createLoginSession,
+  getAuthenticatedSessionFromCookie,
+  getClientRateLimitKey,
+  isLoginRateLimited,
+  recordLoginFailure,
+  resetAuthRateLimitsForTests,
+  SESSION_COOKIE_NAME,
+  SESSION_MAX_AGE_MS,
+  SESSION_MAX_AGE_SECONDS,
+  SLIDING_SESSION_REFRESH_MS,
+} from './auth';
+import {
+  buildGoogleAuthorizationUrl,
+  createSignedOAuthStateCookie,
+  generatePkcePair,
+  resolveOrCreateGoogleUser,
+  verifySignedOAuthStateCookie,
+} from './google-oauth';
+import { hashPassword, verifyPassword } from './password';
+import { getServerRepository, resetServerRepositoryForTests } from './sqlite-repository';
 
-const ORIGINAL_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const ORIGINAL_DB_PATH = process.env.ZNEWS_DB_PATH;
 const ORIGINAL_AUTH_SECRET = process.env.AUTH_SECRET;
+const ORIGINAL_GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const ORIGINAL_GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
 
-afterEach(() => {
-  resetLoginRateLimitsForTests();
-  if (ORIGINAL_ADMIN_PASSWORD === undefined) {
-    delete process.env.ADMIN_PASSWORD;
-  } else {
-    process.env.ADMIN_PASSWORD = ORIGINAL_ADMIN_PASSWORD;
-  }
-  if (ORIGINAL_AUTH_SECRET === undefined) {
-    delete process.env.AUTH_SECRET;
-  } else {
-    process.env.AUTH_SECRET = ORIGINAL_AUTH_SECRET;
-  }
+let tempDir: string | null = null;
+
+beforeEach(() => {
+  resetAuthRateLimitsForTests();
+  resetServerRepositoryForTests();
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'znews-auth-test-'));
+  process.env.ZNEWS_DB_PATH = path.join(tempDir, 'test.db');
+  process.env.AUTH_SECRET = 'test-auth-secret-for-oauth-state-signing';
 });
 
-describe('server auth helpers', () => {
-  it('verifies passwords in constant time and validates/expires HMAC session tokens', () => {
-    const env = { ADMIN_PASSWORD: 'super-secret-pass' };
-    expect(verifyAdminPassword('super-secret-pass', env)).toBe(true);
-    expect(verifyAdminPassword('wrong-pass', env)).toBe(false);
-    expect(verifyAdminPassword('', env)).toBe(false);
+afterEach(() => {
+  resetAuthRateLimitsForTests();
+  resetServerRepositoryForTests();
+  if (tempDir) {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+    tempDir = null;
+  }
+  if (ORIGINAL_DB_PATH === undefined) delete process.env.ZNEWS_DB_PATH;
+  else process.env.ZNEWS_DB_PATH = ORIGINAL_DB_PATH;
+  if (ORIGINAL_AUTH_SECRET === undefined) delete process.env.AUTH_SECRET;
+  else process.env.AUTH_SECRET = ORIGINAL_AUTH_SECRET;
+  if (ORIGINAL_GOOGLE_CLIENT_ID === undefined) delete process.env.GOOGLE_CLIENT_ID;
+  else process.env.GOOGLE_CLIENT_ID = ORIGINAL_GOOGLE_CLIENT_ID;
+  if (ORIGINAL_GOOGLE_CLIENT_SECRET === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
+  else process.env.GOOGLE_CLIENT_SECRET = ORIGINAL_GOOGLE_CLIENT_SECRET;
+});
 
-    const t0 = 1_800_000_000_000;
-    const token = createSessionToken(t0, env);
-    expect(verifySessionToken(token, t0 + 1000, env)).toBe(true);
-    expect(verifySessionToken(`${token.slice(0, -1)}0`, t0 + 1000, env)).toBe(false);
-
-    // Expired after 30 days
-    expect(verifySessionToken(token, t0 + SESSION_MAX_AGE_SECONDS * 1000 + 1, env)).toBe(false);
-
-    // Changing ADMIN_PASSWORD invalidates existing tokens
-    expect(verifySessionToken(token, t0 + 1000, { ADMIN_PASSWORD: 'rotated-pass' })).toBe(false);
+describe('password hashing and 7-day sliding DB sessions', () => {
+  it('hashes passwords with scrypt and verifies in constant time', async () => {
+    const hash = await hashPassword('my-strong-pass-1');
+    expect(hash.startsWith('scrypt$16384$8$1$')).toBe(true);
+    expect(await verifyPassword('my-strong-pass-1', hash)).toBe(true);
+    expect(await verifyPassword('wrong-pass', hash)).toBe(false);
+    expect(await verifyPassword('', hash)).toBe(false);
+    expect(await verifyPassword('my-strong-pass-1', null)).toBe(false);
   });
 
-  it('extends session cookie expiry by +30 days on activity after refresh threshold (sliding session)', () => {
-    const env = { ADMIN_PASSWORD: 'slide-secret' };
-    const t0 = 1_800_000_000_000;
-    const token = createSessionToken(t0, env);
-
-    // Activity 10 seconds later (< 1 min threshold): no redundant Set-Cookie
-    const reqEarly = new NextRequest('http://localhost/api/feeds/default', {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+  it('enforces 7-day sliding expiration and logs out automatically after 7 days of inactivity', () => {
+    const repo = getServerRepository();
+    const user = repo.createUser({
+      username: 'madgf',
+      email: 'zebra0303@gmail.com',
+      passwordHash: null,
+      role: 'admin',
     });
-    const resEarly = attachSlidingSessionCookieIfNeeded(
-      reqEarly,
+
+    const t0 = 1_800_000_000_000;
+    const loginRes = NextResponse.json({ ok: true });
+    createLoginSession(
+      user.id,
+      loginRes,
+      new NextRequest('http://localhost/api/auth/login'),
+      repo,
+      t0
+    );
+    const token = loginRes.cookies.get(SESSION_COOKIE_NAME)?.value;
+    expect(token).toBeTruthy();
+    expect(loginRes.cookies.get(SESSION_COOKIE_NAME)?.maxAge).toBe(SESSION_MAX_AGE_SECONDS);
+    expect(SESSION_MAX_AGE_SECONDS).toBe(7 * 24 * 60 * 60);
+
+    // Early activity (<10 min): no redundant refresh
+    const authEarly = getAuthenticatedSessionFromCookie(token, repo, t0 + 60_000)!;
+    const resEarly = applySlidingSessionIfNeeded(
+      new NextRequest('http://localhost/api/state'),
       NextResponse.json({ ok: true }),
-      t0 + 10_000,
-      env
+      authEarly,
+      repo,
+      t0 + 60_000
     );
     expect(resEarly.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
 
-    // Activity 5 days later: re-issues cookie extending expiry by +30 days from tLater
-    const tLater = t0 + 5 * 24 * 60 * 60 * 1000 + SLIDING_SESSION_REFRESH_MS;
-    const reqLater = new NextRequest('http://localhost/api/feeds/default', {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
-    });
-    const resLater = attachSlidingSessionCookieIfNeeded(
-      reqLater,
+    // Activity on day 6: extends session another +7 days from day 6 (to day 13)
+    const day6 = t0 + 6 * 24 * 60 * 60 * 1000 + SLIDING_SESSION_REFRESH_MS;
+    const authDay6 = getAuthenticatedSessionFromCookie(token, repo, day6)!;
+    expect(authDay6).not.toBeNull();
+    const resDay6 = applySlidingSessionIfNeeded(
+      new NextRequest('http://localhost/api/state'),
       NextResponse.json({ ok: true }),
-      tLater,
-      env
+      authDay6,
+      repo,
+      day6
     );
-    const refreshed = resLater.cookies.get(SESSION_COOKIE_NAME);
-    expect(refreshed?.value).toBeTruthy();
-    expect(refreshed?.httpOnly).toBe(true);
-    expect(refreshed?.maxAge).toBe(SESSION_MAX_AGE_SECONDS);
+    expect(resDay6.cookies.get(SESSION_COOKIE_NAME)?.maxAge).toBe(SESSION_MAX_AGE_SECONDS);
 
-    const parsed = parseVerifiedSessionToken(refreshed?.value, tLater + 1000, env);
-    expect(parsed?.issuedAt).toBe(tLater);
-    expect(parsed?.expiresAt).toBe(tLater + SESSION_MAX_AGE_SECONDS * 1000);
+    // Day 10 would have expired under fixed 7d, but MUST remain valid due to sliding refresh
+    const day10 = t0 + 10 * 24 * 60 * 60 * 1000;
+    expect(getAuthenticatedSessionFromCookie(token, repo, day10)).not.toBeNull();
+
+    // After 7 full days of inactivity since day 6 -> automatically expired!
+    expect(
+      getAuthenticatedSessionFromCookie(token, repo, day6 + SESSION_MAX_AGE_MS + 1)
+    ).toBeNull();
   });
 
-  it('extracts client IP safely with TRUST_PROXY guard and locks out on 10th login failure via @zebra/core limiter', () => {
+  it('guards client IP extraction with TRUST_PROXY and locks out on 10th login failure', () => {
     const spoofedReq = new NextRequest('http://localhost/api/auth/login', {
       headers: {
         'x-forwarded-for': '203.0.113.9, 198.51.100.42',
         'x-real-ip': '198.51.100.99',
       },
     });
-    // Without TRUST_PROXY=true, forwarded headers are ignored to prevent spoofing
     expect(getClientRateLimitKey(spoofedReq, {})).toBe('local');
-    // With TRUST_PROXY=true, @zebra/core extractClientIp honors x-real-ip / rightmost hop
     expect(getClientRateLimitKey(spoofedReq, { TRUST_PROXY: 'true' })).toBe('198.51.100.99');
-
-    const xffOnlyReq = new NextRequest('http://localhost/api/auth/login', {
-      headers: { 'x-forwarded-for': '1.2.3.4, 198.51.100.7' },
-    });
-    expect(getClientRateLimitKey(xffOnlyReq, { TRUST_PROXY: 'true' })).toBe('198.51.100.7');
 
     const t0 = 1_800_000_000_000;
     for (let i = 0; i < 9; i += 1) {
       recordLoginFailure('198.51.100.7', t0 + i * 1000);
       expect(isLoginRateLimited('198.51.100.7', t0 + i * 1000)).toBe(false);
     }
-    // 10th failure triggers lockout within the 15-minute window
     recordLoginFailure('198.51.100.7', t0 + 10_000);
     expect(isLoginRateLimited('198.51.100.7', t0 + 11_000)).toBe(true);
-    // Lockout clears after window expiration
-    expect(isLoginRateLimited('198.51.100.7', t0 + 15 * 60 * 1000 + 1)).toBe(false);
-
-    // Explicit reset on valid login clears failure state immediately
-    for (let i = 0; i < 10; i += 1) {
-      recordLoginFailure('client-b', t0);
-    }
-    expect(isLoginRateLimited('client-b', t0)).toBe(true);
-    clearLoginFailures('client-b');
-    expect(isLoginRateLimited('client-b', t0)).toBe(false);
+    clearLoginFailures('198.51.100.7');
+    expect(isLoginRateLimited('198.51.100.7', t0 + 11_000)).toBe(false);
   });
 });
 
-describe('auth & state route protection', () => {
-  it('blocks unauthenticated POST /api/state with 401 and allows after POST /api/auth/login', async () => {
-    process.env.ADMIN_PASSWORD = 'test-admin-password';
+describe('multi-user auth routes & API protection', () => {
+  it('blocks unauthenticated access to all news, state, enrich, reader, and keyword endpoints', async () => {
+    expect((await stateGetRoute(new NextRequest('http://localhost/api/state'))).status).toBe(401);
+    expect(
+      (
+        await statePostRoute(
+          new NextRequest('http://localhost/api/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'clearDismissedArticleIds' }),
+          })
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (await defaultFeedsRoute(new NextRequest('http://localhost/api/feeds/default'))).status
+    ).toBe(401);
+    expect(
+      (await searchFeedsRoute(new NextRequest('http://localhost/api/feeds/search?q=ai&lang=en')))
+        .status
+    ).toBe(401);
+    expect(
+      (
+        await enrichRoute(
+          new NextRequest('http://localhost/api/articles/enrich', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ articles: [] }),
+          })
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await readerRoute(
+          new NextRequest('http://localhost/api/articles/reader', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ articles: [] }),
+          })
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (
+        await keywordExtractRoute(
+          new NextRequest('http://localhost/api/keywords/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: 'AI Chip' }),
+          })
+        )
+      ).status
+    ).toBe(401);
+  });
 
-    const unauthStateRes = await statePostRoute(
+  it('supports signup, duplicate checks, login by username/email, state isolation, password change, and logout', async () => {
+    const signupA = await signupRoute(
+      new NextRequest('http://localhost/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'alice',
+          email: 'alice@example.com',
+          password: 'password-1234',
+        }),
+      })
+    );
+    expect(signupA.status).toBe(201);
+    const cookieA = signupA.cookies.get(SESSION_COOKIE_NAME)?.value;
+    expect(cookieA).toBeTruthy();
+
+    // Duplicate username rejected with 409
+    const dupUser = await signupRoute(
+      new NextRequest('http://localhost/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'ALICE',
+          email: 'other@example.com',
+          password: 'password-1234',
+        }),
+      })
+    );
+    expect(dupUser.status).toBe(409);
+
+    // Signup user B
+    const signupB = await signupRoute(
+      new NextRequest('http://localhost/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'bob',
+          email: 'bob@example.com',
+          password: 'password-5678',
+        }),
+      })
+    );
+    expect(signupB.status).toBe(201);
+    const cookieB = signupB.cookies.get(SESSION_COOKIE_NAME)?.value;
+    expect(cookieB).toBeTruthy();
+
+    // User A writes a keyword rule; User B must NOT see it
+    const postA = await statePostRoute(
       new NextRequest('http://localhost/api/state', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'clearDismissedArticleIds' }),
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `${SESSION_COOKIE_NAME}=${cookieA}`,
+        },
+        body: JSON.stringify({
+          action: 'upsertKeywordRule',
+          rule: { keyword: 'quantum', displayLabel: 'Quantum', status: 'pinned', updatedAt: 100 },
+        }),
       })
     );
-    expect(unauthStateRes.status).toBe(401);
+    expect(postA.status).toBe(200);
 
-    const badLogin = await loginRoute(
+    const stateB = await stateGetRoute(
+      new NextRequest('http://localhost/api/state', {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${cookieB}` },
+      })
+    );
+    expect((await stateB.json()).rules).toHaveLength(0);
+
+    // Login User A via email on a second session
+    const loginA2 = await loginRoute(
       new NextRequest('http://localhost/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: 'nope' }),
+        body: JSON.stringify({ identifier: 'ALICE@example.com', password: 'password-1234' }),
       })
     );
-    expect(badLogin.status).toBe(401);
+    expect(loginA2.status).toBe(200);
+    const cookieA2 = loginA2.cookies.get(SESSION_COOKIE_NAME)?.value;
+    expect(cookieA2).toBeTruthy();
 
-    const goodLogin = await loginRoute(
-      new NextRequest('http://localhost/api/auth/login', {
+    // Password change on session A2 revokes session A1 while keeping A2 alive
+    const pwRes = await passwordRoute(
+      new NextRequest('http://localhost/api/auth/password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: 'test-admin-password' }),
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `${SESSION_COOKIE_NAME}=${cookieA2}`,
+        },
+        body: JSON.stringify({
+          currentPassword: 'password-1234',
+          newPassword: 'new-strong-password-99',
+        }),
       })
     );
-    expect(goodLogin.status).toBe(200);
-    const sessionCookie = goodLogin.cookies.get(SESSION_COOKIE_NAME)?.value;
-    expect(sessionCookie).toBeTruthy();
+    expect(pwRes.status).toBe(200);
 
-    const sessionRes = await sessionRoute(
+    const sessionA1 = await sessionRoute(
       new NextRequest('http://localhost/api/auth/session', {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}` },
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${cookieA}` },
       })
     );
-    expect(await sessionRes.json()).toEqual({ authEnabled: true, authenticated: true });
+    expect((await sessionA1.json()).authenticated).toBe(false);
 
+    const sessionA2 = await sessionRoute(
+      new NextRequest('http://localhost/api/auth/session', {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${cookieA2}` },
+      })
+    );
+    expect((await sessionA2.json()).authenticated).toBe(true);
+
+    // Logout revokes session A2
     const logoutRes = await logoutRoute(
-      new NextRequest('http://localhost/api/auth/logout', { method: 'POST' })
-    );
-    expect(logoutRes.status).toBe(200);
-    expect(logoutRes.cookies.get(SESSION_COOKIE_NAME)?.maxAge).toBe(0);
-
-    const unauthExtractRes = await keywordExtractRoute(
-      new NextRequest('http://localhost/api/keywords/extract', {
+      new NextRequest('http://localhost/api/auth/logout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'AI Chip Breakthrough' }),
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${cookieA2}` },
       })
     );
-    expect(unauthExtractRes.status).toBe(401);
+    expect(logoutRes.cookies.get(SESSION_COOKIE_NAME)?.maxAge).toBe(0);
+    const afterLogout = await sessionRoute(
+      new NextRequest('http://localhost/api/auth/session', {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${cookieA2}` },
+      })
+    );
+    expect((await afterLogout.json()).authenticated).toBe(false);
+  });
+});
+
+describe('Google OAuth 2.0 PKCE helpers', () => {
+  it('signs/verifies PKCE state cookies and rejects mismatched or expired state', () => {
+    const pkce = generatePkcePair();
+    const authUrl = buildGoogleAuthorizationUrl({
+      clientId: 'client-id-123',
+      redirectUri: 'https://znews.zlog.pe.kr/api/auth/google/callback',
+      state: 'state-xyz',
+      codeChallenge: pkce.codeChallenge,
+    });
+    expect(authUrl).toContain('code_challenge_method=S256');
+    expect(authUrl).toContain('scope=openid+email+profile');
+
+    const t0 = 1_800_000_000_000;
+    const cookie = createSignedOAuthStateCookie(
+      { state: 'state-xyz', codeVerifier: pkce.codeVerifier, returnTo: '/admin' },
+      t0
+    );
+    const verified = verifySignedOAuthStateCookie(cookie, 'state-xyz', t0 + 1000);
+    expect(verified?.returnTo).toBe('/admin');
+    expect(verified?.codeVerifier).toBe(pkce.codeVerifier);
+
+    expect(verifySignedOAuthStateCookie(cookie, 'wrong-state', t0 + 1000)).toBeNull();
+    expect(verifySignedOAuthStateCookie(cookie, 'state-xyz', t0 + 11 * 60 * 1000)).toBeNull();
+  });
+
+  it('auto-links verified email to existing madgf account and auto-creates new Google users', () => {
+    const repo = getServerRepository();
+    const madgf = repo.createUser({
+      username: 'madgf',
+      email: 'zebra0303@gmail.com',
+      passwordHash: null,
+      role: 'admin',
+      mustChangePassword: true,
+    });
+
+    const linked = resolveOrCreateGoogleUser(repo, {
+      sub: 'google-sub-madgf',
+      email: 'zebra0303@gmail.com',
+      emailVerified: true,
+    });
+    expect(linked.id).toBe(madgf.id);
+    expect(repo.toAuthUser(linked).hasGoogleLinked).toBe(true);
+
+    // Repeat sign-in resolves by (google, sub)
+    const repeat = resolveOrCreateGoogleUser(repo, {
+      sub: 'google-sub-madgf',
+      email: 'zebra0303@gmail.com',
+      emailVerified: true,
+    });
+    expect(repeat.id).toBe(madgf.id);
+
+    // Brand-new Google user gets an auto-generated username
+    const newcomer = resolveOrCreateGoogleUser(repo, {
+      sub: 'google-sub-new',
+      email: 'New.Reader@gmail.com',
+      emailVerified: true,
+    });
+    expect(newcomer.id).not.toBe(madgf.id);
+    expect(newcomer.username).toBe('new_reader');
+    expect(newcomer.email).toBe('new.reader@gmail.com');
   });
 });

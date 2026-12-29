@@ -1,20 +1,24 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { isAuthEnabled, isSecureRequest, SESSION_COOKIE_NAME } from '@/server/auth';
+import {
+  clearSessionCookie,
+  extractSessionCookieFromRequest,
+  hashSessionToken,
+  isSecureRequest,
+} from '@/server/auth';
+import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  const authEnabled = isAuthEnabled();
+  const rawToken = extractSessionCookieFromRequest(request);
+  if (rawToken) {
+    getServerRepository().deleteSessionByTokenHash(hashSessionToken(rawToken));
+  }
+
   const response = NextResponse.json(
-    { ok: true, authEnabled, authenticated: !authEnabled },
+    { ok: true, authenticated: false, user: null },
     { headers: { 'Cache-Control': 'no-store' } }
   );
-  response.cookies.set(SESSION_COOKIE_NAME, '', {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isSecureRequest(request),
-    path: '/',
-    maxAge: 0,
-  });
+  clearSessionCookie(response, isSecureRequest(request));
   return response;
 }

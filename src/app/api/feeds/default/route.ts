@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import type { Article, DefaultFeedsResponse, SourceStatus } from '@/domain/types';
+import type { Article, SourceStatus } from '@/domain/types';
 import { applyCachedKeywordsToArticles } from '@/server/ai-keyword-extractor';
-import { attachSlidingSessionCookieIfNeeded } from '@/server/auth';
+import { applySlidingSessionIfNeeded, requireAuthenticatedRequest } from '@/server/auth';
 import { applyCachedMetaToArticles } from '@/server/og-enricher';
 import { fetchArxivArticles } from '@/server/sources/arxiv';
 import {
@@ -43,7 +43,10 @@ function toSourceResult(settled: PromiseSettledResult<Article[]>): {
  * GET /api/feeds/default — Aggregates official KR/Global RSS feeds (with direct URLs, summaries, and thumbnails)
  * alongside Google News headlines, Hacker News, arXiv, and Quanta Magazine, hydrated with SQLite caches.
  */
-export async function GET(request: Request): Promise<NextResponse<DefaultFeedsResponse>> {
+export async function GET(request: Request): Promise<NextResponse> {
+  const authResult = requireAuthenticatedRequest(request);
+  if (!authResult.ok) return authResult.response;
+
   const { searchParams } = new URL(request.url);
   const bypassCache = searchParams.get('refresh') === '1';
 
@@ -92,7 +95,7 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
   );
   const mergedArticles = applyCachedKeywordsToArticles(mergedWithMeta, repo);
 
-  const body: DefaultFeedsResponse = {
+  const body = {
     articles: mergedArticles,
     sourceStatuses: {
       hn: hn.status,
@@ -107,6 +110,8 @@ export async function GET(request: Request): Promise<NextResponse<DefaultFeedsRe
     fetchedAt: new Date().toISOString(),
   };
 
-  const response = NextResponse.json(body);
-  return attachSlidingSessionCookieIfNeeded(request, response);
+  const response = NextResponse.json(body, {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
+  return applySlidingSessionIfNeeded(request, response, authResult.auth, repo);
 }

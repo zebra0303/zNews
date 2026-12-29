@@ -968,7 +968,7 @@ describe('useNewsStore', () => {
     expect(updated?.summary).toBe('원문에서 보강된 핵심 리드문 요약입니다.');
   });
 
-  it('recovers cleanly from server 401 AuthRequiredError by opening LoginModal without throwing', async () => {
+  it('recovers cleanly from server 401 AuthRequiredError by marking sessionExpired without throwing', async () => {
     const repo = new MemoryRepository();
     vi.spyOn(repo, 'saveSettings').mockRejectedValueOnce(new AuthRequiredError());
     const fetcher = vi.fn<typeof fetch>(async () => jsonResponse(makeDefaultResponse([])));
@@ -977,9 +977,40 @@ describe('useNewsStore', () => {
     await store.getState().hydrate();
 
     await expect(store.getState().setColorTheme('ocean')).resolves.toBeUndefined();
-    expect(store.getState().authEnabled).toBe(true);
     expect(store.getState().isAuthenticated).toBe(false);
-    expect(store.getState().isLoginModalOpen).toBe(true);
+    expect(store.getState().sessionExpired).toBe(true);
+    expect(store.getState().currentUser).toBeNull();
+  });
+
+  it('clears user state and offline cache on logout', async () => {
+    const repo = new MemoryRepository();
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(toUrlString(input), 'http://localhost');
+      if (url.pathname === '/api/auth/logout') {
+        return jsonResponse({ ok: true, authenticated: false, user: null });
+      }
+      return jsonResponse(makeDefaultResponse([makeArticle({ id: 'a1', title: 'Private feed' })]));
+    });
+
+    const store = createNewsStore({ repository: repo, fetcher, now: () => BASE_NOW });
+    store.getState().setCurrentUser({
+      id: 'u1',
+      username: 'madgf',
+      email: 'zebra0303@gmail.com',
+      role: 'admin',
+      mustChangePassword: false,
+      hasPassword: true,
+      hasGoogleLinked: false,
+      createdAt: BASE_NOW,
+    });
+    await store.getState().hydrate();
+    expect(store.getState().defaultArticles).toHaveLength(1);
+
+    await store.getState().logout();
+    expect(store.getState().currentUser).toBeNull();
+    expect(store.getState().isAuthenticated).toBe(false);
+    expect(store.getState().defaultArticles).toHaveLength(0);
+    expect(store.getState().events).toHaveLength(0);
   });
 
   it('boosts the boolean expression and distinct topics without boosting plain expression terms on click and AI refinement', async () => {

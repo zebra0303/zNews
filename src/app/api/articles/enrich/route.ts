@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import type { Article, ArticleSource } from '@/domain/types';
 import { sanitizeHttpUrl } from '@/domain/url';
-import { attachSlidingSessionCookieIfNeeded } from '@/server/auth';
+import { applySlidingSessionIfNeeded, requireAuthenticatedRequest } from '@/server/auth';
 import { enrichArticlesWithOpenGraph, isEnrichableArticle } from '@/server/og-enricher';
 import { getServerRepository } from '@/server/sqlite-repository';
 
@@ -39,6 +39,9 @@ export interface EnrichedArticlePatch {
 }
 
 export async function POST(request: NextRequest) {
+  const authResult = requireAuthenticatedRequest(request);
+  if (!authResult.ok) return authResult.response;
+
   let body: EnrichRequestBody;
   try {
     body = (await request.json()) as EnrichRequestBody;
@@ -125,8 +128,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const response = NextResponse.json({ enriched }, { headers: { 'Cache-Control': 'no-store' } });
-    return attachSlidingSessionCookieIfNeeded(request, response);
+    const response = NextResponse.json(
+      { enriched },
+      { headers: { 'Cache-Control': 'private, no-store' } }
+    );
+    return applySlidingSessionIfNeeded(request, response, authResult.auth, repo);
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Article enrichment failed.' },

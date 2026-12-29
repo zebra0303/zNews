@@ -175,7 +175,13 @@ describe('ai-keyword-extractor', () => {
   it('persists updated event keywords in SQLite via updateEventKeywords', async () => {
     const repo = new SqliteNewsRepository(':memory:');
     try {
-      await repo.addEvent({
+      const user = repo.createUser({
+        username: 'ai_test',
+        email: 'ai_test@example.com',
+        passwordHash: null,
+      });
+      const userRepo = repo.forUser(user.id);
+      await userRepo.addEvent({
         id: 'ev-1',
         articleId: 'art-1',
         keywords: ['엔비디아'],
@@ -184,8 +190,8 @@ describe('ai-keyword-extractor', () => {
         timestamp: Date.now(),
       });
 
-      await repo.updateEventKeywords('ev-1', ['엔비디아', '트레이니엄', '구글 TPU']);
-      const events = await repo.getEvents();
+      await userRepo.updateEventKeywords('ev-1', ['엔비디아', '트레이니엄', '구글 TPU']);
+      const events = await userRepo.getEvents();
       expect(events[0].keywords).toEqual(['엔비디아', '트레이니엄', '구글 TPU']);
     } finally {
       repo.close();

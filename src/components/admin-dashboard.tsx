@@ -1,13 +1,14 @@
 'use client';
 
 import { ErrorBoundary } from '@zebra/core/client';
-import { EyeOff, FilterX, Hash, LogOut, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { EyeOff, FilterX, Hash, LogOut, SlidersHorizontal, Sparkles, User } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo } from 'react';
+import type { AuthUser } from '@/domain/auth';
 import { selectDynamicQuerySpecs } from '@/domain/scoring/time-decay';
 import { useNewsStore } from '@/store/use-news-store';
-import { AdminLoginGate } from './admin/admin-login-gate';
+import { AccountSecuritySection } from './admin/account-security-section';
 import { AlgorithmSettingsSection } from './admin/algorithm-settings-section';
 import { ExclusionRulesSection } from './admin/exclusion-rules-section';
 import { ThemeSettingsSection } from './admin/theme-settings-section';
@@ -46,20 +47,16 @@ function AdminStatCard({
 }
 
 export interface AdminDashboardProps {
-  initialAuthEnabled?: boolean;
-  initialAuthenticated?: boolean;
+  initialUser?: AuthUser | null;
 }
 
-export function AdminDashboard({
-  initialAuthEnabled,
-  initialAuthenticated,
-}: AdminDashboardProps = {}) {
+export function AdminDashboard({ initialUser }: AdminDashboardProps = {}) {
   const router = useRouter();
 
   const isHydrated = useNewsStore((s) => s.isHydrated);
-  const authEnabled = useNewsStore((s) => s.authEnabled);
-  const isAuthenticated = useNewsStore((s) => s.isAuthenticated);
+  const currentUser = useNewsStore((s) => s.currentUser);
   const authResolved = useNewsStore((s) => s.authResolved);
+  const sessionExpired = useNewsStore((s) => s.sessionExpired);
   const events = useNewsStore((s) => s.events);
   const rules = useNewsStore((s) => s.rules);
   const exclusionRules = useNewsStore((s) => s.exclusionRules);
@@ -72,9 +69,9 @@ export function AdminDashboard({
 
   const hydrate = useNewsStore((s) => s.hydrate);
   const syncFromServer = useNewsStore((s) => s.syncFromServer);
-  const setAuthStatus = useNewsStore((s) => s.setAuthStatus);
-  const login = useNewsStore((s) => s.login);
+  const setCurrentUser = useNewsStore((s) => s.setCurrentUser);
   const logout = useNewsStore((s) => s.logout);
+  const showToast = useNewsStore((s) => s.showToast);
   const getTopKeywords = useNewsStore((s) => s.getTopKeywords);
   const addManualKeyword = useNewsStore((s) => s.addManualKeyword);
   const renameKeyword = useNewsStore((s) => s.renameKeyword);
@@ -94,13 +91,18 @@ export function AdminDashboard({
   const resetHistory = useNewsStore((s) => s.resetHistory);
 
   useEffect(() => {
-    if (initialAuthEnabled !== undefined) {
-      setAuthStatus({
-        authEnabled: initialAuthEnabled,
-        authenticated: initialAuthenticated ?? !initialAuthEnabled,
-      });
+    if (initialUser !== undefined) {
+      setCurrentUser(initialUser);
     }
-  }, [initialAuthEnabled, initialAuthenticated, setAuthStatus]);
+  }, [initialUser, setCurrentUser]);
+
+  useEffect(() => {
+    if (sessionExpired && typeof window !== 'undefined') {
+      // Full navigation ensures RSC cache and client state reset cleanly after session expiry.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign('/login?next=/admin&expired=1');
+    }
+  }, [sessionExpired]);
 
   useEffect(() => {
     if (!isHydrated) {
@@ -137,18 +139,21 @@ export function AdminDashboard({
 
   const mutedRules = useMemo(() => rules.filter((rule) => rule.status === 'muted'), [rules]);
 
-  const effectiveAuthEnabled = authResolved ? authEnabled : (initialAuthEnabled ?? authEnabled);
-  const effectiveAuthenticated = authResolved
-    ? isAuthenticated
-    : (initialAuthenticated ?? isAuthenticated);
-
-  if (effectiveAuthEnabled && !effectiveAuthenticated) {
-    return <AdminLoginGate onLogin={login} />;
-  }
+  const effectiveUser = authResolved ? currentUser : (initialUser ?? currentUser);
 
   const handleReopenOnboarding = () => {
     reopenOnboarding();
     router.push('/');
+  };
+
+  const handleLogout = () => {
+    void logout().then(() => {
+      if (typeof window !== 'undefined') {
+        // Full navigation ensures RSC cache and client state reset cleanly after logout.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign('/login');
+      }
+    });
   };
 
   return (
@@ -178,15 +183,25 @@ export function AdminDashboard({
 
                 <div className="min-w-0">
                   <h1 className="truncate text-sm font-extrabold tracking-tight text-zinc-950 sm:text-base dark:text-white">
-                    <span className="sm:hidden">zNews 관리자</span>
+                    <span className="sm:hidden">zNews 관리</span>
                     <span className="hidden sm:inline">
-                      zNews 관리자 — 키워드 &amp; 제외 필터 관리
+                      zNews 관리 — 키워드 &amp; 제외 필터 &amp; 계정
                     </span>
                   </h1>
                 </div>
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                {effectiveUser && (
+                  <span className="hidden min-h-8 max-w-[130px] shrink-0 items-center gap-1 truncate rounded-lg border border-stone-200/90 bg-stone-50 px-2.5 py-1 text-xs font-semibold text-zinc-700 md:inline-flex dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
+                    <User
+                      className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{effectiveUser.username}</span>
+                  </span>
+                )}
+
                 <button
                   type="button"
                   onClick={handleReopenOnboarding}
@@ -202,10 +217,10 @@ export function AdminDashboard({
                   </span>
                 </button>
 
-                {effectiveAuthEnabled && (
+                {effectiveUser && (
                   <button
                     type="button"
-                    onClick={() => void logout()}
+                    onClick={handleLogout}
                     aria-label="로그아웃"
                     className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-700 transition-colors hover:bg-stone-50 sm:min-h-8 sm:rounded-lg dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                   >
@@ -225,6 +240,7 @@ export function AdminDashboard({
                 { href: '#admin-exclusions', label: '제외 규칙' },
                 { href: '#admin-theme', label: '테마 · 외관' },
                 { href: '#admin-algorithm', label: '알고리즘' },
+                ...(effectiveUser ? [{ href: '#admin-account', label: '계정 · 비밀번호' }] : []),
               ].map((item) => (
                 <a
                   key={item.href}
@@ -327,6 +343,14 @@ export function AdminDashboard({
             onClearOfflineArticles={clearOfflineArticles}
             onResetHistory={resetHistory}
           />
+
+          {effectiveUser && (
+            <AccountSecuritySection
+              user={effectiveUser}
+              onUserUpdated={setCurrentUser}
+              onNotify={showToast}
+            />
+          )}
         </main>
 
         <StoreToastBanner />

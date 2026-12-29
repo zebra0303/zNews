@@ -1,5 +1,10 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { hashSessionToken, SESSION_COOKIE_NAME, SESSION_MAX_AGE_MS } from '@/server/auth';
+import { getServerRepository, resetServerRepositoryForTests } from '@/server/sqlite-repository';
 import { TtlCache } from '@/server/ttl-cache';
 import { asArray, extractTextNode, fetchWithTimeout, safeIsoDate } from '@/server/xml-parser';
 import { fetchHackerNewsArticles, normalizeHackerNewsItem } from '@/server/sources/hacker-news';
@@ -20,8 +25,35 @@ import { POST as enrichArticlesRoute } from '@/app/api/articles/enrich/route';
 import { GET as getDefaultFeeds } from '@/app/api/feeds/default/route';
 import { GET as getSearchFeeds } from '@/app/api/feeds/search/route';
 
+const originalSourcesDbPath = process.env.ZNEWS_DB_PATH;
+let sourcesTempDir: string | null = null;
+
+function createSourcesAuthCookie(): string {
+  resetServerRepositoryForTests();
+  if (!sourcesTempDir) {
+    sourcesTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'znews-sources-test-'));
+  }
+  process.env.ZNEWS_DB_PATH = path.join(sourcesTempDir, 'test.db');
+  const repo = getServerRepository();
+  const user = repo.createUser({
+    username: 'sources_test',
+    email: 'sources_test@example.com',
+    passwordHash: null,
+  });
+  const token = 'sources-test-session-token-123456';
+  repo.createSession(user.id, hashSessionToken(token), Date.now(), SESSION_MAX_AGE_MS);
+  return `${SESSION_COOKIE_NAME}=${token}`;
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
+  resetServerRepositoryForTests();
+  if (sourcesTempDir) {
+    fs.rmSync(sourcesTempDir, { recursive: true, force: true });
+    sourcesTempDir = null;
+  }
+  if (originalSourcesDbPath === undefined) delete process.env.ZNEWS_DB_PATH;
+  else process.env.ZNEWS_DB_PATH = originalSourcesDbPath;
 });
 
 describe('TtlCache', () => {
@@ -557,7 +589,7 @@ describe('POST /api/articles/enrich', () => {
 
     const req = new NextRequest('http://localhost/api/articles/enrich', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', cookie: createSourcesAuthCookie() },
       body: JSON.stringify({
         articles: [
           {
@@ -633,35 +665,46 @@ describe('fetchHackerNewsArticles OG enrichment', () => {
 
 describe('Route Handlers', () => {
   it('GET /api/feeds/search returns 400 for empty q, overly long q, or invalid lang', async () => {
+    const cookie = createSourcesAuthCookie();
     const emptyQ = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=%20%20&lang=ko')
+      new NextRequest('http://localhost/api/feeds/search?q=%20%20&lang=ko', {
+        headers: { cookie },
+      })
     );
     expect(emptyQ.status).toBe(400);
 
     const longQ = await getSearchFeeds(
-      new NextRequest(`http://localhost/api/feeds/search?q=${'a'.repeat(161)}&lang=en`)
+      new NextRequest(`http://localhost/api/feeds/search?q=${'a'.repeat(161)}&lang=en`, {
+        headers: { cookie },
+      })
     );
     expect(longQ.status).toBe(400);
 
     const invalidExpr = await getSearchFeeds(
       new NextRequest(
-        `http://localhost/api/feeds/search?q=${encodeURIComponent('-채서안')}&lang=ko`
+        `http://localhost/api/feeds/search?q=${encodeURIComponent('-채서안')}&lang=ko`,
+        { headers: { cookie } }
       )
     );
     expect(invalidExpr.status).toBe(400);
 
     const invalidLang = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=ai&lang=fr')
+      new NextRequest('http://localhost/api/feeds/search?q=ai&lang=fr', {
+        headers: { cookie },
+      })
     );
     expect(invalidLang.status).toBe(400);
 
     const missingLang = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=ai')
+      new NextRequest('http://localhost/api/feeds/search?q=ai', {
+        headers: { cookie },
+      })
     );
     expect(missingLang.status).toBe(400);
   });
 
   it('GET /api/feeds/search returns 200 on success and 502 on upstream failure', async () => {
+    const cookie = createSourcesAuthCookie();
     const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel>
   <item>
@@ -676,7 +719,9 @@ describe('Route Handlers', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(rssXml, { status: 200 }));
 
     const okRes = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=Compiler&lang=en&refresh=1')
+      new NextRequest('http://localhost/api/feeds/search?q=Compiler&lang=en&refresh=1', {
+        headers: { cookie },
+      })
     );
     expect(okRes.status).toBe(200);
     const okBody = await okRes.json();
@@ -689,7 +734,9 @@ describe('Route Handlers', () => {
       new Response('upstream error', { status: 503 })
     );
     const errRes = await getSearchFeeds(
-      new NextRequest('http://localhost/api/feeds/search?q=FailQuery&lang=en&refresh=1')
+      new NextRequest('http://localhost/api/feeds/search?q=FailQuery&lang=en&refresh=1', {
+        headers: { cookie },
+      })
     );
     expect(errRes.status).toBe(502);
   });
@@ -737,7 +784,8 @@ describe('Route Handlers', () => {
       const expr = '(시안|서안)&중국 -채서안';
       const res = await getSearchFeeds(
         new NextRequest(
-          `http://localhost/api/feeds/search?q=${encodeURIComponent(expr)}&lang=ko&refresh=1`
+          `http://localhost/api/feeds/search?q=${encodeURIComponent(expr)}&lang=ko&refresh=1`,
+          { headers: { cookie: createSourcesAuthCookie() } }
         )
       );
       expect(res.status).toBe(200);
@@ -812,7 +860,8 @@ describe('Route Handlers', () => {
       const expr = '(시안|서안)&중국 -채서안';
       const res = await getSearchFeeds(
         new NextRequest(
-          `http://localhost/api/feeds/search?q=${encodeURIComponent(expr)}&lang=ko&refresh=1`
+          `http://localhost/api/feeds/search?q=${encodeURIComponent(expr)}&lang=ko&refresh=1`,
+          { headers: { cookie: createSourcesAuthCookie() } }
         )
       );
       expect(res.status).toBe(200);
@@ -869,7 +918,9 @@ describe('Route Handlers', () => {
     });
 
     const res = await getDefaultFeeds(
-      new NextRequest('http://localhost/api/feeds/default?refresh=1')
+      new NextRequest('http://localhost/api/feeds/default?refresh=1', {
+        headers: { cookie: createSourcesAuthCookie() },
+      })
     );
     expect(res.status).toBe(200);
     const body = await res.json();

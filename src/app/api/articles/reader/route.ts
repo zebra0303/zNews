@@ -4,7 +4,7 @@ import {
   fetchArticleReaderContent,
   type ReaderArticleInput,
 } from '@/server/article-reader';
-import { attachSlidingSessionCookieIfNeeded } from '@/server/auth';
+import { applySlidingSessionIfNeeded, requireAuthenticatedRequest } from '@/server/auth';
 import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +27,9 @@ interface ReaderRequestBody {
  * for 1..10 articles so clients (PWA & Android mobile app) can store and read them offline.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const authResult = requireAuthenticatedRequest(request);
+  if (!authResult.ok) return authResult.response;
+
   let body: ReaderRequestBody;
   try {
     body = (await request.json()) as ReaderRequestBody;
@@ -78,6 +81,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     })
   );
 
-  const response = NextResponse.json({ contents });
-  return attachSlidingSessionCookieIfNeeded(request, response);
+  const response = NextResponse.json(
+    { contents },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
+  return applySlidingSessionIfNeeded(request, response, authResult.auth, repo);
 }

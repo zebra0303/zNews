@@ -630,32 +630,22 @@ describe('ZNewsApp', () => {
     });
   });
 
-  it('opens LoginModal when an unauthenticated user tries to like or change settings, and unlocks on valid login', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(toRequestUrl(input), 'http://localhost');
-      if (url.pathname === '/api/auth/login') {
-        const body = JSON.parse(String(init?.body ?? '{}')) as { password?: string };
-        if (body.password === 'secret123') {
-          return jsonResponse({ ok: true, authEnabled: true, authenticated: true });
-        }
-        return jsonResponse({ error: '비밀번호가 올바르지 않습니다.' }, 401);
-      }
-      return jsonResponse({ error: 'Not found' }, 404);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const sample = makeArticle({
-      id: 'auth-test-1',
-      title: '인증 테스트 기사',
-      keywords: ['AI'],
-    });
-
+  it('shows temporary password banner when mustChangePassword is true and allows dismissing it', () => {
     useNewsStore.setState({
       isHydrated: true,
-      authEnabled: true,
-      isAuthenticated: false,
-      isLoginModalOpen: false,
-      loginModalMessage: null,
+      currentUser: {
+        id: 'u-madgf',
+        username: 'madgf',
+        email: 'zebra0303@gmail.com',
+        role: 'admin',
+        mustChangePassword: true,
+        hasPassword: true,
+        hasGoogleLinked: false,
+        createdAt: BASE_NOW,
+      },
+      isAuthenticated: true,
+      authResolved: true,
+      sessionExpired: false,
       events: [],
       bookmarks: [],
       rules: [],
@@ -664,9 +654,9 @@ describe('ZNewsApp', () => {
       settings: { ...DEFAULT_USER_SETTINGS, onboardingCompleted: true },
       keywordScores: [],
       negativeAffinities: {},
-      defaultArticles: [sample],
+      defaultArticles: [],
       dynamicArticlesByKey: {},
-      sourceStatuses: makeDefaultResponse([sample]).sourceStatuses,
+      sourceStatuses: makeDefaultResponse([]).sourceStatuses,
       isLoadingDefault: false,
       defaultError: null,
       activeDynamicQueries: [],
@@ -677,35 +667,30 @@ describe('ZNewsApp', () => {
       showOnboardingOverride: false,
     });
 
-    render(<ZNewsApp initialAuthEnabled={true} initialAuthenticated={false} />);
+    render(
+      <ZNewsApp
+        initialUser={{
+          id: 'u-madgf',
+          username: 'madgf',
+          email: 'zebra0303@gmail.com',
+          role: 'admin',
+          mustChangePassword: true,
+          hasPassword: true,
+          hasGoogleLinked: false,
+          createdAt: BASE_NOW,
+        }}
+      />
+    );
 
     const header = screen.getByRole('banner');
-    expect(within(header).getByRole('button', { name: '로그인' })).toBeInTheDocument();
-
-    const card = screen.getByText('인증 테스트 기사').closest('article')!;
-    fireEvent.click(within(card).getByRole('button', { name: /좋아요/ }));
-
-    const modalHeading = await screen.findByText('관리자 로그인');
-    const dialog = modalHeading.closest('dialog')!;
-    expect(dialog).toHaveAttribute('open');
-    expect(useNewsStore.getState().events).toHaveLength(0);
-
-    fireEvent.change(within(dialog).getByLabelText('비밀번호'), {
-      target: { value: 'secret123' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: '로그인' }));
-
-    await waitFor(() => {
-      expect(useNewsStore.getState().isAuthenticated).toBe(true);
-      expect(dialog).not.toHaveAttribute('open');
-      // Pending like action is automatically replayed after login
-      expect(
-        useNewsStore
-          .getState()
-          .events.some((e) => e.articleId === 'auth-test-1' && e.type === 'like')
-      ).toBe(true);
-    });
+    expect(within(header).getByText('madgf')).toBeInTheDocument();
     expect(within(header).getByRole('button', { name: '로그아웃' })).toBeInTheDocument();
+
+    const changeLink = screen.getByRole('link', { name: /비밀번호 변경하기/ });
+    expect(changeLink).toHaveAttribute('href', '/admin#admin-account');
+
+    fireEvent.click(screen.getByRole('button', { name: '비밀번호 변경 안내 닫기' }));
+    expect(screen.queryByRole('link', { name: /비밀번호 변경하기/ })).not.toBeInTheDocument();
   });
 
   it('filters visible articles live via the feed search bar and clears cleanly', async () => {
@@ -726,8 +711,8 @@ describe('ZNewsApp', () => {
 
     useNewsStore.setState({
       isHydrated: true,
-      authEnabled: false,
       isAuthenticated: true,
+      sessionExpired: false,
       events: [],
       bookmarks: [],
       rules: [],
@@ -825,11 +810,9 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
       isAuthenticated: true,
       authResolved: true,
-      isLoginModalOpen: false,
-      loginModalMessage: null,
+      sessionExpired: false,
     });
 
     render(<ZNewsApp />);
@@ -927,11 +910,9 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
       isAuthenticated: true,
       authResolved: true,
-      isLoginModalOpen: false,
-      loginModalMessage: null,
+      sessionExpired: false,
     });
 
     render(<ZNewsApp />);
@@ -1008,11 +989,9 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
       isAuthenticated: true,
       authResolved: true,
-      isLoginModalOpen: false,
-      loginModalMessage: null,
+      sessionExpired: false,
     });
 
     render(<ZNewsApp />);
@@ -1061,9 +1040,9 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
       isAuthenticated: true,
       authResolved: true,
+      sessionExpired: false,
     });
 
     render(<ZNewsApp />);
@@ -1101,12 +1080,35 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: true,
-      isAuthenticated: false,
+      currentUser: {
+        id: 'u1',
+        username: 'madgf',
+        email: 'zebra0303@gmail.com',
+        role: 'admin',
+        mustChangePassword: false,
+        hasPassword: true,
+        hasGoogleLinked: false,
+        createdAt: BASE_NOW,
+      },
+      isAuthenticated: true,
       authResolved: true,
+      sessionExpired: false,
     });
 
-    render(<ZNewsApp initialAuthEnabled={true} initialAuthenticated={false} />);
+    render(
+      <ZNewsApp
+        initialUser={{
+          id: 'u1',
+          username: 'madgf',
+          email: 'zebra0303@gmail.com',
+          role: 'admin',
+          mustChangePassword: false,
+          hasPassword: true,
+          hasGoogleLinked: false,
+          createdAt: BASE_NOW,
+        }}
+      />
+    );
 
     const mastheadRow = screen.getByTestId('header-masthead-row');
     const utilityActions = screen.getByTestId('header-utility-actions');
@@ -1119,7 +1121,7 @@ describe('ZNewsApp', () => {
     // All utility buttons keep accessible labels even when compact icons are shown on narrow viewports
     expect(within(utilityActions).getByRole('button', { name: '새로고침' })).toBeInTheDocument();
     expect(within(utilityActions).getByRole('link', { name: '관리자' })).toBeInTheDocument();
-    expect(within(utilityActions).getByRole('button', { name: '로그인' })).toBeInTheDocument();
+    expect(within(utilityActions).getByRole('button', { name: '로그아웃' })).toBeInTheDocument();
     expect(within(utilityActions).getByRole('button', { name: /관심사/ })).toBeInTheDocument();
     expect(within(utilityActions).getByRole('button', { name: '검색 열기' })).toBeInTheDocument();
     expect(within(utilityActions).getByRole('button', { name: '더보기 메뉴' })).toBeInTheDocument();
@@ -1149,9 +1151,9 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
       isAuthenticated: true,
       authResolved: true,
+      sessionExpired: false,
     });
 
     render(<ZNewsApp />);
@@ -1254,9 +1256,9 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
       isAuthenticated: true,
       authResolved: true,
+      sessionExpired: false,
     });
 
     render(<ZNewsApp />);
@@ -1326,9 +1328,9 @@ describe('ZNewsApp', () => {
       activeKeywordFilter: null,
       searchQuery: '',
       showOnboardingOverride: false,
-      authEnabled: false,
       isAuthenticated: true,
       authResolved: true,
+      sessionExpired: false,
     });
 
     render(<ZNewsApp />);

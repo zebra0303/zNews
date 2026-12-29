@@ -1,6 +1,5 @@
-// zNews Progressive Web App Service Worker (10-year bounded caches)
-// Bump cache version when self-hosted Pretendard font assets are added
-const SW_VERSION = 'znews-v3';
+// zNews Progressive Web App Service Worker (10-year bounded caches, multi-user safe)
+const SW_VERSION = 'znews-v4';
 const STATIC_CACHE = `${SW_VERSION}-static`;
 const PAGES_CACHE = `${SW_VERSION}-pages`;
 const API_CACHE = `${SW_VERSION}-api`;
@@ -12,7 +11,6 @@ const MAX_API_ENTRIES = 60;
 const ACTIVE_CACHES = new Set([STATIC_CACHE, PAGES_CACHE, API_CACHE]);
 
 const PRECACHE_URLS = [
-  '/',
   '/manifest.webmanifest',
   '/favicon.ico',
   '/icon.png',
@@ -21,12 +19,9 @@ const PRECACHE_URLS = [
   '/icons/icon-512.png',
 ];
 
-const CACHEABLE_API_PREFIXES = [
-  '/api/feeds/default',
-  '/api/feeds/search',
-  '/api/state',
-  '/api/auth/session',
-];
+const CACHEABLE_API_PREFIXES = ['/api/feeds/default', '/api/feeds/search'];
+
+const NON_CACHEABLE_PAGE_PREFIXES = ['/login', '/signup', '/admin'];
 
 async function trimCache(cacheName, maxEntries) {
   try {
@@ -83,6 +78,12 @@ function isCacheableApiPath(pathname) {
   );
 }
 
+function isNonCacheablePagePath(pathname) {
+  return NON_CACHEABLE_PAGE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
 function normalizeApiCacheRequest(request) {
   const url = new URL(request.url);
   if (url.searchParams.has('refresh')) {
@@ -108,11 +109,18 @@ async function handleStaticRequest(request) {
   return networkRes;
 }
 
-async function handleNavigationRequest(request) {
+async function handleNavigationRequest(request, pathname) {
+  const shouldCache = !isNonCacheablePagePath(pathname);
   const cache = await caches.open(PAGES_CACHE);
   try {
     const networkRes = await fetch(request);
-    if (networkRes && networkRes.ok && networkRes.status === 200) {
+    if (
+      shouldCache &&
+      networkRes &&
+      networkRes.ok &&
+      networkRes.status === 200 &&
+      !networkRes.redirected
+    ) {
       cache
         .put(request, networkRes.clone())
         .then(() => trimCache(PAGES_CACHE, MAX_PAGES_ENTRIES))
@@ -120,12 +128,14 @@ async function handleNavigationRequest(request) {
     }
     return networkRes;
   } catch {
-    const cachedExact = await cache.match(request);
-    if (cachedExact) return cachedExact;
-    const cachedRoot = (await cache.match('/')) || (await caches.match('/'));
-    if (cachedRoot) return cachedRoot;
+    if (shouldCache) {
+      const cachedExact = await cache.match(request);
+      if (cachedExact) return cachedExact;
+      const cachedRoot = (await cache.match('/')) || (await caches.match('/'));
+      if (cachedRoot) return cachedRoot;
+    }
     return new Response(
-      '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>zNews 오프라인</title><style>body{font-family:"Pretendard Variable",Pretendard,system-ui,-apple-system,sans-serif;background:#09090b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{max-width:360px;background:#18181b;border:1px solid #27272a;border-radius:16px;padding:24px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;line-height:1.6;margin:0 0 16px}button{background:#4f46e5;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer}</style></head><body><div class="card"><h1>오프라인 상태입니다</h1><p>아직 오프라인 캐시가 준비되지 않았습니다. 네트워크에 연결된 상태에서 한 번 접속하면 이후 오프라인에서도 피드와 저장된 기사를 읽을 수 있습니다.</p><button onclick="location.reload()">다시 시도</button></div></body></html>',
+      '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>zNews 오프라인</title><style>body{font-family:"Pretendard Variable",Pretendard,system-ui,-apple-system,sans-serif;background:#09090b;color:#f4f4f5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{max-width:360px;background:#18181b;border:1px solid #27272a;border-radius:16px;padding:24px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#a1a1aa;line-height:1.6;margin:0 0 16px}button{background:#4f46e5;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer}</style></head><body><div class="card"><h1>오프라인 상태입니다</h1><p>아직 오프라인 캐시가 준비되지 않았습니다. 네트워크에 연결된 상태에서 로그인 후 접속하면 이후 오프라인에서도 저장된 피드와 기사를 읽을 수 있습니다.</p><button onclick="location.reload()">다시 시도</button></div></body></html>',
       { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
     );
   }
@@ -166,7 +176,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(handleNavigationRequest(request));
+    event.respondWith(handleNavigationRequest(request, url.pathname));
     return;
   }
 
@@ -181,7 +191,14 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (event.data.type === 'CLEAR_USER_CACHES') {
+    event.waitUntil(
+      Promise.all([caches.delete(PAGES_CACHE), caches.delete(API_CACHE)]).catch(() => undefined)
+    );
   }
 });

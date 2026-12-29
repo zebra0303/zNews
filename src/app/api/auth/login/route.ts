@@ -1,27 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   clearLoginFailures,
-  createSessionToken,
+  createLoginSession,
   getClientRateLimitKey,
-  isAuthEnabled,
   isLoginRateLimited,
-  isSecureRequest,
   recordLoginFailure,
-  SESSION_COOKIE_NAME,
-  SESSION_MAX_AGE_SECONDS,
-  verifyAdminPassword,
 } from '@/server/auth';
+import { verifyPassword, verifyPasswordAgainstDummy } from '@/server/password';
+import { getServerRepository } from '@/server/sqlite-repository';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: NextRequest) {
-  if (!isAuthEnabled()) {
-    return NextResponse.json(
-      { ok: true, authEnabled: false, authenticated: true },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  }
+const INVALID_CREDENTIALS_MESSAGE = '아이디(이메일) 또는 비밀번호가 올바르지 않습니다.';
 
+export async function POST(request: NextRequest) {
   const rateKey = getClientRateLimitKey(request);
   if (isLoginRateLimited(rateKey)) {
     return NextResponse.json(
@@ -37,34 +29,52 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '잘못된 요청 형식입니다.' }, { status: 400 });
   }
 
-  const password =
-    body &&
-    typeof body === 'object' &&
-    typeof (body as { password?: unknown }).password === 'string'
-      ? (body as { password: string }).password
-      : '';
+  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const rawIdentifier =
+    typeof record.identifier === 'string'
+      ? record.identifier
+      : typeof record.username === 'string'
+        ? record.username
+        : typeof record.email === 'string'
+          ? record.email
+          : '';
+  const password = typeof record.password === 'string' ? record.password : '';
 
-  if (!verifyAdminPassword(password)) {
+  const identifier = rawIdentifier.trim().toLowerCase();
+  if (!identifier || !password) {
+    return NextResponse.json(
+      { error: '아이디(이메일)와 비밀번호를 모두 입력해 주세요.' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const repo = getServerRepository();
+  const user = repo.getUserByIdentifier(identifier);
+  if (!user || !user.passwordHash) {
+    await verifyPasswordAgainstDummy(password);
     recordLoginFailure(rateKey);
     return NextResponse.json(
-      { error: '비밀번호가 올바르지 않습니다.' },
+      { error: INVALID_CREDENTIALS_MESSAGE },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const valid = await verifyPassword(password, user.passwordHash);
+  if (!valid) {
+    recordLoginFailure(rateKey);
+    return NextResponse.json(
+      { error: INVALID_CREDENTIALS_MESSAGE },
       { status: 401, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 
   clearLoginFailures(rateKey);
-  const token = createSessionToken();
+  const authUser = repo.toAuthUser(user);
   const response = NextResponse.json(
-    { ok: true, authEnabled: true, authenticated: true },
+    { ok: true, authenticated: true, user: authUser },
     { headers: { 'Cache-Control': 'no-store' } }
   );
-  response.cookies.set(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isSecureRequest(request),
-    path: '/',
-    maxAge: SESSION_MAX_AGE_SECONDS,
-  });
+  createLoginSession(user.id, response, request, repo);
 
   return response;
 }
