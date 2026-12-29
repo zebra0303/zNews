@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ChevronDown,
   EyeOff,
+  Loader2,
   Pin,
   PinOff,
   Plus,
@@ -72,6 +73,26 @@ export const InterestPanel = memo(function InterestPanel({
   const [manualInput, setManualInput] = useState('');
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
+  const [draftHalfLife, setDraftHalfLife] = useState(settings.halfLifeDays);
+  const [prevSavedHalfLife, setPrevSavedHalfLife] = useState(settings.halfLifeDays);
+  const [isApplyingHalfLife, setIsApplyingHalfLife] = useState(false);
+
+  if (settings.halfLifeDays !== prevSavedHalfLife) {
+    setPrevSavedHalfLife(settings.halfLifeDays);
+    setDraftHalfLife(settings.halfLifeDays);
+  }
+
+  const isHalfLifeDirty = draftHalfLife !== settings.halfLifeDays;
+
+  const handleApplyHalfLife = async () => {
+    if (!isHalfLifeDirty || isApplyingHalfLife) return;
+    setIsApplyingHalfLife(true);
+    try {
+      await onChangeHalfLifeDays(draftHalfLife);
+    } finally {
+      setIsApplyingHalfLife(false);
+    }
+  };
 
   const visibleKeywords = useMemo(
     () => keywordScores.slice(0, SIDEBAR_LEADERBOARD_LIMIT),
@@ -316,7 +337,7 @@ export const InterestPanel = memo(function InterestPanel({
           <div className="mt-4 space-y-4">
             {/* Half-life decay slider */}
             <div className="rounded-xl border border-stone-200/80 bg-white/80 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/60">
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <label
                   htmlFor={sliderId}
                   className="text-xs font-bold tracking-tight text-zinc-900 dark:text-zinc-100"
@@ -324,7 +345,9 @@ export const InterestPanel = memo(function InterestPanel({
                   시간 감쇠 반감기 (H)
                 </label>
                 <span className="text-xs font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
-                  {settings.halfLifeDays}일
+                  {isHalfLifeDirty
+                    ? `${settings.halfLifeDays}일 → ${draftHalfLife}일`
+                    : `${draftHalfLife}일`}
                 </span>
               </div>
 
@@ -334,14 +357,38 @@ export const InterestPanel = memo(function InterestPanel({
                 min={MIN_HALF_LIFE_DAYS}
                 max={MAX_HALF_LIFE_DAYS}
                 step={1}
-                value={settings.halfLifeDays}
-                onChange={(e) => void onChangeHalfLifeDays(Number(e.target.value))}
+                value={draftHalfLife}
+                onChange={(e) => setDraftHalfLife(Number(e.target.value))}
                 className="w-full cursor-pointer"
               />
 
               <div className="mt-1 flex justify-between text-[10px] tabular-nums text-stone-500 dark:text-zinc-400">
                 <span>{MIN_HALF_LIFE_DAYS}일 (빠른 반영)</span>
                 <span>{MAX_HALF_LIFE_DAYS}일 (장기 취향)</span>
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                {isHalfLifeDirty && (
+                  <button
+                    type="button"
+                    disabled={isApplyingHalfLife}
+                    onClick={() => setDraftHalfLife(settings.halfLifeDays)}
+                    className="min-h-8 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-600 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    취소
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!isHalfLifeDirty || isApplyingHalfLife}
+                  onClick={() => void handleApplyHalfLife()}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+                >
+                  {isApplyingHalfLife && (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  )}
+                  <span>{isHalfLifeDirty ? '반감기 적용' : '적용됨'}</span>
+                </button>
               </div>
 
               <div className="mt-2.5 rounded-lg bg-stone-50 px-2.5 py-2 text-[11px] text-stone-600 dark:bg-zinc-950/70 dark:text-zinc-400">

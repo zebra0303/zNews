@@ -1,7 +1,7 @@
 'use client';
 
 import { ConfirmModal } from '@zebra/core/client';
-import { BookOpen, RotateCcw, ShieldBan } from 'lucide-react';
+import { BookOpen, Loader2, RotateCcw, ShieldBan } from 'lucide-react';
 import { useId, useState } from 'react';
 import { MAX_HALF_LIFE_DAYS, MIN_HALF_LIFE_DAYS } from '@/domain/scoring/time-decay';
 import type { KeywordRule, UserSettings } from '@/domain/types';
@@ -34,6 +34,26 @@ export function AlgorithmSettingsSection({
   const headingId = useId();
   const halfLifeSliderId = useId();
   const [confirmAction, setConfirmAction] = useState<'resetHistory' | 'clearOffline' | null>(null);
+  const [draftHalfLife, setDraftHalfLife] = useState(settings.halfLifeDays);
+  const [prevSavedHalfLife, setPrevSavedHalfLife] = useState(settings.halfLifeDays);
+  const [isApplyingHalfLife, setIsApplyingHalfLife] = useState(false);
+
+  if (settings.halfLifeDays !== prevSavedHalfLife) {
+    setPrevSavedHalfLife(settings.halfLifeDays);
+    setDraftHalfLife(settings.halfLifeDays);
+  }
+
+  const isHalfLifeDirty = draftHalfLife !== settings.halfLifeDays;
+
+  const handleApplyHalfLife = async () => {
+    if (!isHalfLifeDirty || isApplyingHalfLife) return;
+    setIsApplyingHalfLife(true);
+    try {
+      await onChangeHalfLifeDays(draftHalfLife);
+    } finally {
+      setIsApplyingHalfLife(false);
+    }
+  };
 
   const handleConfirmAction = async () => {
     const action = confirmAction;
@@ -64,7 +84,9 @@ export function AlgorithmSettingsSection({
               시간 감쇠 반감기 (H)
             </label>
             <span className="text-xs font-bold tabular-nums text-indigo-700 dark:text-indigo-300">
-              {settings.halfLifeDays}일
+              {isHalfLifeDirty
+                ? `${settings.halfLifeDays}일 → ${draftHalfLife}일`
+                : `${draftHalfLife}일`}
             </span>
           </div>
 
@@ -74,14 +96,38 @@ export function AlgorithmSettingsSection({
             min={MIN_HALF_LIFE_DAYS}
             max={MAX_HALF_LIFE_DAYS}
             step={1}
-            value={settings.halfLifeDays}
-            onChange={(e) => void onChangeHalfLifeDays(Number(e.target.value))}
+            value={draftHalfLife}
+            onChange={(e) => setDraftHalfLife(Number(e.target.value))}
             className="w-full cursor-pointer"
           />
 
           <div className="mt-1 flex justify-between text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
             <span>{MIN_HALF_LIFE_DAYS}일 (빠른 반영)</span>
             <span>{MAX_HALF_LIFE_DAYS}일 (장기 취향)</span>
+          </div>
+
+          <div className="mt-3 flex items-center justify-end gap-2">
+            {isHalfLifeDirty && (
+              <button
+                type="button"
+                disabled={isApplyingHalfLife}
+                onClick={() => setDraftHalfLife(settings.halfLifeDays)}
+                className="min-h-8 rounded-lg border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-600 transition-colors hover:bg-stone-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                취소
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!isHalfLifeDirty || isApplyingHalfLife}
+              onClick={() => void handleApplyHalfLife()}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+            >
+              {isApplyingHalfLife && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              )}
+              <span>{isHalfLifeDirty ? '반감기 적용' : '적용됨'}</span>
+            </button>
           </div>
 
           <div className="mt-3 rounded-xl bg-stone-50 px-3 py-2.5 text-[11px] text-stone-600 dark:bg-zinc-950/70 dark:text-zinc-400">

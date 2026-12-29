@@ -59,6 +59,12 @@
   --znews-destructive: #e11d48;
   --znews-border: #e7e5e4;
   --znews-input: #d4d4d8;
+  --znews-app-bottom-inset: 0px;
+}
+
+/* Reserve bottom clearance for the overlaid Android CompactBottomDock (48dp + system nav bar) */
+html[data-android-app='true'] {
+  --znews-app-bottom-inset: 6.5rem;
 }
 
 @property --fade-start {
@@ -86,6 +92,12 @@ html[data-theme-mode='light'] {
   --znews-destructive: #e11d48;
   --znews-border: #e7e5e4;
   --znews-input: #d4d4d8;
+  --znews-app-bottom-inset: 0px;
+}
+
+/* Reserve bottom clearance for the overlaid Android CompactBottomDock (48dp + system nav bar) */
+html[data-android-app='true'] {
+  --znews-app-bottom-inset: 6.5rem;
 }
 
 html[data-theme-mode='dark'] {
@@ -292,7 +304,11 @@ dialog::backdrop {
 
 /* Safe-area bottom padding utility for edge-anchored sheets and floating controls */
 .pb-safe {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(
+    0.75rem,
+    env(safe-area-inset-bottom, 0px),
+    var(--znews-app-bottom-inset, 0px)
+  );
 }
 
 /* Cross-browser right-edge scroll cue fallback for horizontal category strips */

@@ -484,7 +484,7 @@ export function ZNewsApp({ initialSortOrder, initialLanguage, initialUser }: ZNe
           </div>
         )}
 
-        <main className="mx-auto max-w-[1320px] px-3.5 pt-4 pb-20 sm:px-6 sm:py-6 lg:px-8">
+        <main className="mx-auto max-w-[1320px] px-3.5 pt-4 pb-[calc(1.5rem+var(--znews-app-bottom-inset,0px))] sm:px-6 sm:py-6 lg:px-8">
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-10">
             <FeedList
               articles={visibleArticles}
@@ -557,7 +557,7 @@ export function ZNewsApp({ initialSortOrder, initialLanguage, initialUser }: ZNe
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             aria-label="맨 위로 이동"
             title="맨 위로 이동"
-            className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-stone-200/90 bg-white/95 text-zinc-800 shadow-lg backdrop-blur-md transition-transform hover:scale-105 hover:border-indigo-300 hover:text-indigo-700 active:scale-95 dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-100 dark:hover:border-indigo-400/60"
+            className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom),var(--znews-app-bottom-inset,0px))] z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-stone-200/90 bg-white/95 text-zinc-800 shadow-lg backdrop-blur-md transition-transform hover:scale-105 hover:border-indigo-300 hover:text-indigo-700 active:scale-95 dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-100 dark:hover:border-indigo-400/60"
           >
             <ArrowUp className="h-4.5 w-4.5" aria-hidden="true" />
           </button>

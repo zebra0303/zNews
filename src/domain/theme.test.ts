@@ -7,6 +7,7 @@ describe('applyThemeToDocument', () => {
     delete (window as Window & { zNewsAndroid?: unknown }).zNewsAndroid;
     delete document.documentElement.dataset.colorTheme;
     delete document.documentElement.dataset.themeMode;
+    delete document.documentElement.dataset.androidApp;
   });
 
   it('sets root dataset attributes and notifies Android bridge when present', () => {
@@ -20,6 +21,7 @@ describe('applyThemeToDocument', () => {
 
     expect(document.documentElement.dataset.colorTheme).toBe('emerald');
     expect(document.documentElement.dataset.themeMode).toBe('dark');
+    expect(document.documentElement.dataset.androidApp).toBe('true');
     expect(onThemeChanged).toHaveBeenCalledWith('emerald', 'dark');
   });
 
@@ -27,6 +29,7 @@ describe('applyThemeToDocument', () => {
     applyThemeToDocument('ocean', 'light');
     expect(document.documentElement.dataset.colorTheme).toBe('ocean');
     expect(document.documentElement.dataset.themeMode).toBe('light');
+    expect(document.documentElement.dataset.androidApp).toBeUndefined();
 
     (window as Window & { zNewsAndroid?: { onThemeChanged: () => void } }).zNewsAndroid = {
       onThemeChanged: () => {

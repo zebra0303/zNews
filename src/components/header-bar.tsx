@@ -714,7 +714,7 @@ export const HeaderBar = memo(function HeaderBar({
             }}
             className="flex h-full w-full flex-col justify-end"
           >
-            <div className="pb-safe max-h-[85%] w-full overflow-y-auto rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] px-5 pt-2.5 shadow-2xl sm:mx-auto sm:max-w-lg sm:border-x dark:border-zinc-800 dark:bg-[#111318]">
+            <div className="pb-safe max-h-[92%] w-full overflow-y-auto rounded-t-3xl border-t border-stone-200/90 bg-[#faf9f6] px-5 pt-2.5 shadow-2xl sm:mx-auto sm:max-w-lg sm:border-x dark:border-zinc-800 dark:bg-[#111318]">
               <div
                 aria-hidden="true"
                 className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 dark:bg-zinc-700"

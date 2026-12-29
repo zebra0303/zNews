@@ -1,12 +1,16 @@
 'use client';
 
 import { useEffect } from 'react';
+import { syncAndroidAppMarker } from '@/domain/theme';
 
 /**
- * Registers the PWA Service Worker (`/sw.js`) on supported browsers & Android WebViews.
+ * Registers the PWA Service Worker (`/sw.js`) and marks the root document when running
+ * inside the native zNews Android WebView so bottom sheets clear the overlaid dock.
  */
 export function PwaRegister() {
   useEffect(() => {
+    syncAndroidAppMarker();
+
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
       return;
     }

@@ -79,6 +79,13 @@ interface AndroidThemeBridge {
   onThemeChanged?: (colorTheme: string, themeMode: string) => void;
 }
 
+export function syncAndroidAppMarker(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if ('zNewsAndroid' in window) {
+    document.documentElement.dataset.androidApp = 'true';
+  }
+}
+
 export function applyThemeToDocument(
   colorTheme: ColorThemeId = DEFAULT_COLOR_THEME,
   themeMode: ThemeMode = DEFAULT_THEME_MODE
@@ -89,6 +96,7 @@ export function applyThemeToDocument(
   root.dataset.themeMode = themeMode;
 
   if (typeof window !== 'undefined') {
+    syncAndroidAppMarker();
     const bridge = (window as Window & { zNewsAndroid?: AndroidThemeBridge }).zNewsAndroid;
     if (typeof bridge?.onThemeChanged === 'function') {
       try {

@@ -186,7 +186,7 @@ describe('ZNewsApp', () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByText('관심 키워드로 맞춤 뉴스 시작하기')).not.toBeVisible();
+      expect(screen.queryByText('관심 키워드로 맞춤 뉴스 시작하기')).not.toBeInTheDocument();
     });
 
     expect(

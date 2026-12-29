@@ -254,7 +254,7 @@ export function AdminDashboard({ initialUser }: AdminDashboardProps = {}) {
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1320px] space-y-5 px-3.5 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
+        <main className="mx-auto max-w-[1320px] space-y-5 px-3.5 pt-4 pb-[calc(1.5rem+var(--znews-app-bottom-inset,0px))] sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
           <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
             <AdminStatCard
               label="활성 키워드 수"

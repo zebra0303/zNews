@@ -366,4 +366,27 @@ describe('AdminDashboard', () => {
     expect(document.getElementById('admin-theme')).not.toBeNull();
     expect(document.getElementById('admin-algorithm')).not.toBeNull();
   });
+
+  it('defers half-life decay updates until clicking 반감기 적용 to avoid slider drag lag', async () => {
+    render(<AdminDashboard />);
+
+    const algorithmSection = document.getElementById('admin-algorithm');
+    expect(algorithmSection).not.toBeNull();
+
+    const slider = within(algorithmSection!).getByLabelText('시간 감쇠 반감기 (H)');
+    expect(useNewsStore.getState().settings.halfLifeDays).toBe(21);
+
+    // Dragging slider only updates local draft without mutating the store yet
+    fireEvent.change(slider, { target: { value: '30' } });
+    expect(useNewsStore.getState().settings.halfLifeDays).toBe(21);
+
+    const applyButton = within(algorithmSection!).getByRole('button', { name: '반감기 적용' });
+    expect(applyButton).toBeEnabled();
+
+    fireEvent.click(applyButton);
+
+    await waitFor(() => {
+      expect(useNewsStore.getState().settings.halfLifeDays).toBe(30);
+    });
+  });
 });
