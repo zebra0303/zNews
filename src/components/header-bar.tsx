@@ -54,9 +54,11 @@ export interface HeaderBarProps {
 const CATEGORY_OPTIONS: Array<{ value: FeedCategoryFilter; label: string }> = [
   { value: 'all', label: '전체' },
   { value: 'personalized', label: '맞춤 추천' },
-  { value: 'general', label: '종합' },
-  { value: 'tech', label: '테크' },
-  { value: 'science-math', label: '과학·수학' },
+  { value: 'general', label: '종합·사회' },
+  { value: 'economy', label: '경제' },
+  { value: 'world', label: '세계' },
+  { value: 'tech-science', label: '테크·과학' },
+  { value: 'culture-sports', label: '문화·스포츠' },
   { value: 'bookmarks', label: '북마크' },
   { value: 'offline', label: '오프라인' },
 ];

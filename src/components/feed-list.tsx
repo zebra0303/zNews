@@ -73,9 +73,11 @@ const SOURCE_LABELS: Record<keyof DefaultFeedsResponse['sourceStatuses'], string
 const CATEGORY_HEADINGS: Record<FeedCategoryFilter, string> = {
   all: '오늘의 브리핑',
   personalized: '맞춤 추천 브리핑',
-  general: '종합 뉴스',
-  tech: '테크 브리핑',
-  'science-math': '과학 · 수학',
+  general: '종합 · 사회 뉴스',
+  economy: '경제 · 비즈니스',
+  world: '세계 · 국제 뉴스',
+  'tech-science': '테크 · 과학',
+  'culture-sports': '문화 · 스포츠',
   bookmarks: '저장한 북마크',
   offline: '오프라인 저장함',
 };

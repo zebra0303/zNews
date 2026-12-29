@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Article, ArticleSource, ExclusionRule, KeywordScore } from '../types';
+import type { Article, ArticleCategory, ExclusionRule, KeywordScore } from '../types';
 import { deduplicateArticles, rankAndBlendArticles } from './feed-ranker';
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -297,39 +297,52 @@ describe('rankAndBlendArticles', () => {
     expect(overflow.map((a) => a.id)).toEqual(['iphone-5', 'iphone-6', 'iphone-7', 'quantum-3']);
   });
 
-  it('interleaves sources round-robin sorted by freshness in cold-start mode (no interestScore > 0)', () => {
-    const createBucket = (source: ArticleSource, count: number): Article[] =>
+  it('interleaves categories round-robin sorted by freshness in cold-start mode (no interestScore > 0)', () => {
+    const createBucket = (category: ArticleCategory, count: number): Article[] =>
       Array.from({ length: count }, (_, idx) =>
         makeArticle({
-          id: `${source}-${idx + 1}`,
-          url: `https://example.com/${source}/${idx + 1}`,
-          title: `${source} unique story number ${idx + 10}`,
-          source,
+          id: `${category}-${idx + 1}`,
+          url: `https://example.com/${category}/${idx + 1}`,
+          title: `${category} unique story number ${idx + 10}`,
+          category,
           // Deliberately pass older first to verify freshness sorting within each bucket
           publishedAt: isoHoursAgo((count - idx) * 2),
-          keywords: ['general'],
+          keywords: ['news'],
         })
       );
 
     const input = [
-      ...createBucket('arxiv', 2),
-      ...createBucket('hn', 2),
-      ...createBucket('google-news-ko', 2),
-      ...createBucket('quanta', 2),
+      ...createBucket('math', 2),
+      ...createBucket('sports', 2),
+      ...createBucket('economy', 2),
+      ...createBucket('general', 2),
+      ...createBucket('science', 2),
+      ...createBucket('tech', 2),
+      ...createBucket('world', 2),
+      ...createBucket('culture', 2),
     ];
 
     const ranked = rankAndBlendArticles(input, [], new Set(), NOW);
 
-    // Freshness-sorted within each source, round-robin order: google-news-ko, hn, quanta, arxiv
+    // Freshness-sorted within each category, round-robin order:
+    // general, economy, world, tech, culture, sports, science, math
     expect(ranked.map((a) => a.id)).toEqual([
-      'google-news-ko-2',
-      'hn-2',
-      'quanta-2',
-      'arxiv-2',
-      'google-news-ko-1',
-      'hn-1',
-      'quanta-1',
-      'arxiv-1',
+      'general-2',
+      'economy-2',
+      'world-2',
+      'tech-2',
+      'culture-2',
+      'sports-2',
+      'science-2',
+      'math-2',
+      'general-1',
+      'economy-1',
+      'world-1',
+      'tech-1',
+      'culture-1',
+      'sports-1',
+      'science-1',
+      'math-1',
     ]);
   });
 

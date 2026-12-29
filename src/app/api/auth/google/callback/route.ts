@@ -22,7 +22,7 @@ import { getServerRepository } from '@/server/sqlite-repository';
 export const dynamic = 'force-dynamic';
 
 function redirectWithClearedOAuthCookie(url: string, secure: boolean): NextResponse {
-  const response = NextResponse.redirect(url);
+  const response = NextResponse.redirect(url, { status: 302 });
   response.headers.set('Cache-Control', 'no-store');
   response.cookies.set(GOOGLE_OAUTH_COOKIE_NAME, '', {
     httpOnly: true,

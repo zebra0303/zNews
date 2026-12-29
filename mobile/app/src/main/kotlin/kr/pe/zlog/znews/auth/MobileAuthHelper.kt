@@ -3,6 +3,7 @@ package kr.pe.zlog.znews.auth
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import java.nio.charset.StandardCharsets
@@ -17,6 +18,12 @@ data class NoncePair(
 
 object MobileAuthHelper {
   private val secureRandom = SecureRandom()
+  private val PREFERRED_CUSTOM_TABS_PACKAGES = listOf(
+    "com.android.chrome",
+    "com.chrome.beta",
+    "com.chrome.dev",
+    "com.sec.android.app.sbrowser",
+  )
 
   /**
    * Generates a PKCE-style nonce verifier and SHA-256 base64url challenge pair
@@ -36,10 +43,16 @@ object MobileAuthHelper {
   fun launchCustomTab(context: Context, url: String): Boolean {
     val uri = url.toUri()
     return try {
-      CustomTabsIntent.Builder()
+      val customTabsPackage =
+        CustomTabsClient.getPackageName(context, PREFERRED_CUSTOM_TABS_PACKAGES)
+          ?: CustomTabsClient.getPackageName(context, null)
+      val customTabsIntent = CustomTabsIntent.Builder()
         .setShowTitle(true)
         .build()
-        .launchUrl(context, uri)
+      if (!customTabsPackage.isNullOrBlank()) {
+        customTabsIntent.intent.setPackage(customTabsPackage)
+      }
+      customTabsIntent.launchUrl(context, uri)
       true
     } catch (_: ActivityNotFoundException) {
       launchSystemBrowserFallback(context, uri)

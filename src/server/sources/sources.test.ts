@@ -933,4 +933,12 @@ describe('Route Handlers', () => {
     expect(body.sourceStatuses.googleNewsEnTop).toEqual({ ok: true, count: 1 });
     expect(body.articles).toHaveLength(5);
   });
+
+  it('configures balanced direct RSS feeds covering all major news categories', () => {
+    const allFeeds = [...KOREAN_DIRECT_RSS_FEEDS, ...GLOBAL_DIRECT_RSS_FEEDS];
+    const categories = new Set(allFeeds.map((feed) => feed.category));
+    expect(categories).toEqual(
+      new Set(['general', 'economy', 'world', 'tech', 'science', 'culture', 'sports'])
+    );
+  });
 });

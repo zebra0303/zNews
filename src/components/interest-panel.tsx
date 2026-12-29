@@ -180,7 +180,8 @@ export const InterestPanel = memo(function InterestPanel({
           <div className="rounded-xl border border-dashed border-stone-200 bg-white/70 px-3 py-6 text-center text-xs leading-relaxed text-stone-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-400">
             아직 학습된 키워드가 없습니다.
             <br />
-            키워드를 직접 추가하거나 기사를 클릭해 보세요.
+            다양한 카테고리의 기사를 읽어보세요 — 조회할수록 키워드 점수가 올라 나만의 맞춤 피드가
+            됩니다.
           </div>
         ) : (
           <ul className="space-y-2.5">
@@ -376,7 +377,7 @@ export const InterestPanel = memo(function InterestPanel({
                   className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400"
                   aria-hidden="true"
                 />
-                초기 키워드 다시 설정
+                관심 키워드 빠른 설정
               </button>
 
               {mutedRules.length > 0 && (

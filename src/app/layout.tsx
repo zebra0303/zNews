@@ -28,9 +28,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'zNews — 나만의 맞춤 테크·과학·수학 뉴스',
+  title: 'zNews — 나만의 맞춤 뉴스',
   description:
-    '관심 키워드와 시간 감쇠 가중치를 기반으로 한·영 테크, 과학, 수학 최신 기사를 큐레이션하는 뉴스 리더입니다.',
+    '전 분야 최신 뉴스를 읽으며 관심 키워드와 시간 감쇠 가중치로 나만의 맞춤 뉴스를 만드는 한·영 뉴스 리더입니다.',
   applicationName: 'zNews',
   appleWebApp: {
     capable: true,

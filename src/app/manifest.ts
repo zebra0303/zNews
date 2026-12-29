@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'zNews — 나만의 맞춤 테크·과학·수학 뉴스',
+    name: 'zNews — 나만의 맞춤 뉴스',
     short_name: 'zNews',
     description:
       '관심 키워드와 시간 감쇠 가중치로 한·영 최신 기사를 큐레이션하고 오프라인에서도 읽을 수 있는 개인 뉴스 리더',

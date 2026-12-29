@@ -553,14 +553,14 @@ describe('useNewsStore', () => {
         .map((a) => a.id)
     ).toEqual(['art-1']);
 
-    // Science-math filter
-    store.getState().setSelectedCategory('science-math');
+    // Tech-science filter
+    store.getState().setSelectedCategory('tech-science');
     expect(
       store
         .getState()
         .getVisibleArticles()
         .map((a) => a.id)
-    ).toEqual(['art-2']);
+    ).toEqual(['art-1', 'art-2']);
 
     // Reverse toggles
     await store.getState().toggleLike(article);

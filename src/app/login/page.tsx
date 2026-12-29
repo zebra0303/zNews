@@ -8,7 +8,7 @@ import { isGoogleOAuthConfigured } from '@/server/google-oauth';
 
 export const metadata: Metadata = {
   title: '로그인 — zNews',
-  description: 'zNews 계정으로 로그인하여 맞춤 테크·과학·수학 뉴스를 확인하세요.',
+  description: 'zNews 계정으로 로그인하여 나만의 맞춤 뉴스를 확인하세요.',
 };
 
 interface LoginPageProps {

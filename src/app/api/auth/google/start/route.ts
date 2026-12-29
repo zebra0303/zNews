@@ -28,11 +28,18 @@ export async function GET(request: NextRequest) {
       client === 'android'
         ? buildAndroidCallbackUrl({ error: 'google_not_configured' })
         : `${origin}/login?error=google_not_configured`;
-    return NextResponse.redirect(target);
+    const response = NextResponse.redirect(target, { status: 302 });
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
   }
 
   if (client === 'android' && !isValidNonceChallenge(nonceChallenge)) {
-    return NextResponse.redirect(buildAndroidCallbackUrl({ error: 'google_state_invalid' }));
+    const response = NextResponse.redirect(
+      buildAndroidCallbackUrl({ error: 'google_state_invalid' }),
+      { status: 302 }
+    );
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
   }
 
   const returnTo = sanitizeReturnTo(request.nextUrl.searchParams.get('next'));
@@ -55,7 +62,8 @@ export async function GET(request: NextRequest) {
     ...(client === 'android' ? { nonceChallenge } : {}),
   });
 
-  const response = NextResponse.redirect(authUrl);
+  const response = NextResponse.redirect(authUrl, { status: 302 });
+  response.headers.set('Cache-Control', 'no-store');
   response.cookies.set(GOOGLE_OAUTH_COOKIE_NAME, signedState, {
     httpOnly: true,
     sameSite: 'lax',

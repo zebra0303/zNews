@@ -6,7 +6,7 @@ import {
   parseKeywordExpression,
   prepareArticleHaystack,
 } from '../keywords/query-expression';
-import type { Article, ArticleSource, KeywordScore, RankedArticle } from '../types';
+import type { Article, ArticleCategory, KeywordScore, RankedArticle } from '../types';
 import { canonicalizeUrl } from '../url';
 import { type ArticleExclusionContext, filterExcludedArticles } from './article-filter';
 
@@ -22,15 +22,16 @@ const TOP_MATCHED_KEYWORDS_LIMIT = 3;
 const TOP_SLOTS_CAP = 10;
 const MAX_PER_ORIGIN_IN_TOP_SLOTS = 4;
 
-const COLD_START_SOURCE_ORDER: readonly ArticleSource[] = [
-  'korean-rss',
-  'global-rss',
-  'google-news-ko',
-  'hn',
-  'quanta',
-  'arxiv',
-  'google-news-en',
-  'naver-news',
+const COLD_START_CATEGORY_ORDER: readonly ArticleCategory[] = [
+  'general',
+  'economy',
+  'world',
+  'tech',
+  'culture',
+  'sports',
+  'science',
+  'math',
+  'personalized',
 ];
 
 function isWrapperNewsUrl(url: string): boolean {
@@ -202,17 +203,17 @@ function buildNegativeMap(negativeAffinities?: Map<string, number>): Map<string,
 }
 
 function interleaveColdStart(articles: RankedArticle[]): RankedArticle[] {
-  const buckets = new Map<ArticleSource, RankedArticle[]>();
-  for (const source of COLD_START_SOURCE_ORDER) {
-    buckets.set(source, []);
+  const buckets = new Map<ArticleCategory, RankedArticle[]>();
+  for (const category of COLD_START_CATEGORY_ORDER) {
+    buckets.set(category, []);
   }
 
   for (const article of articles) {
-    const bucket = buckets.get(article.source);
+    const bucket = buckets.get(article.category);
     if (bucket) {
       bucket.push(article);
     } else {
-      buckets.set(article.source, [article]);
+      buckets.set(article.category, [article]);
     }
   }
 
@@ -220,17 +221,17 @@ function interleaveColdStart(articles: RankedArticle[]): RankedArticle[] {
     bucket.sort((a, b) => b.freshnessScore - a.freshnessScore || b.finalScore - a.finalScore);
   }
 
-  const orderedSources = [
-    ...COLD_START_SOURCE_ORDER,
-    ...[...buckets.keys()].filter((source) => !COLD_START_SOURCE_ORDER.includes(source)),
+  const orderedCategories = [
+    ...COLD_START_CATEGORY_ORDER,
+    ...[...buckets.keys()].filter((category) => !COLD_START_CATEGORY_ORDER.includes(category)),
   ];
 
   const interleaved: RankedArticle[] = [];
   let round = 0;
   while (interleaved.length < articles.length) {
     let addedInRound = false;
-    for (const source of orderedSources) {
-      const bucket = buckets.get(source);
+    for (const category of orderedCategories) {
+      const bucket = buckets.get(category);
       if (bucket && round < bucket.length) {
         interleaved.push(bucket[round]);
         addedInRound = true;

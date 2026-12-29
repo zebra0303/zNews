@@ -150,7 +150,7 @@ object UrlRouter {
 
     val host = uri.host?.lowercase() ?: return ZNewsRoute.BLOCK
     return if (host == ZNEWS_HOST) {
-      if (uri.path == GOOGLE_AUTH_START_PATH) {
+      if (uri.path?.trimEnd('/') == GOOGLE_AUTH_START_PATH) {
         ZNewsRoute.OPEN_GOOGLE_AUTH
       } else {
         ZNewsRoute.KEEP_IN_ZNEWS
@@ -235,6 +235,10 @@ object UrlRouter {
 
   fun buildMobileExchangeUrl(code: String, nonceVerifier: String): String =
     "$MOBILE_EXCHANGE_URL?code=${encodeQueryValue(code)}&nonce=${encodeQueryValue(nonceVerifier)}"
+
+  fun buildMobileExchangePostBody(code: String, nonceVerifier: String): ByteArray =
+    "code=${encodeQueryValue(code)}&nonce=${encodeQueryValue(nonceVerifier)}"
+      .toByteArray(StandardCharsets.UTF_8)
 
   fun buildLoginErrorUrl(errorCode: String): String {
     val safeCode = if (ERROR_CODE_RE.matches(errorCode)) errorCode else "google_failed"

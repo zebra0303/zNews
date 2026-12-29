@@ -25,11 +25,35 @@ class AppPreferences(private val prefs: SharedPreferences) {
       prefs.edit { putInt(KEY_ARTICLE_TEXT_ZOOM, clampTextZoom(value)) }
     }
 
+  fun savePendingAuthNonce(verifier: String, nowMs: Long = System.currentTimeMillis()) {
+    prefs.edit(commit = true) {
+      putString(KEY_PENDING_AUTH_NONCE, verifier)
+      putLong(KEY_PENDING_AUTH_NONCE_EXPIRES_AT, nowMs + PENDING_AUTH_NONCE_TTL_MS)
+    }
+  }
+
+  fun consumePendingAuthNonce(nowMs: Long = System.currentTimeMillis()): String? {
+    val verifier = prefs.getString(KEY_PENDING_AUTH_NONCE, null)
+    val expiresAt = prefs.getLong(KEY_PENDING_AUTH_NONCE_EXPIRES_AT, 0L)
+    clearPendingAuthNonce()
+    return if (!verifier.isNullOrBlank() && nowMs <= expiresAt) verifier else null
+  }
+
+  fun clearPendingAuthNonce() {
+    prefs.edit(commit = true) {
+      remove(KEY_PENDING_AUTH_NONCE)
+      remove(KEY_PENDING_AUTH_NONCE_EXPIRES_AT)
+    }
+  }
+
   companion object {
     private const val PREFS_NAME = "znews_reader_prefs"
     private const val KEY_AD_BLOCK_ENABLED = "ad_block_enabled"
     private const val KEY_ARTICLE_TEXT_ZOOM = "article_text_zoom"
+    private const val KEY_PENDING_AUTH_NONCE = "pending_auth_nonce"
+    private const val KEY_PENDING_AUTH_NONCE_EXPIRES_AT = "pending_auth_nonce_expires_at"
 
+    const val PENDING_AUTH_NONCE_TTL_MS = 10 * 60 * 1000L
     const val DEFAULT_AD_BLOCK_ENABLED = true
     const val DEFAULT_TEXT_ZOOM = 100
     const val MIN_TEXT_ZOOM = 80

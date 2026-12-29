@@ -10,16 +10,16 @@ import { KeywordExpressionPreview, KeywordSyntaxHelp } from './keyword-expressio
 const MAX_KEYWORDS = 10;
 
 const SUGGESTED_KEYWORDS = [
-  '아이폰18',
-  'GPT-5',
-  'AI 반도체',
-  '양자컴퓨터',
-  'Rust',
-  'arXiv AI',
-  '우주망원경',
-  '리만 가설',
-  '로보틱스',
-  '핵융합',
+  '인공지능',
+  '반도체',
+  '부동산',
+  '미국 증시',
+  '환율',
+  '국제 정세',
+  '우주과학',
+  'K-컬처',
+  '프로야구',
+  '프리미어리그',
 ] as const;
 
 export interface OnboardingModalProps {
@@ -294,7 +294,7 @@ export function OnboardingModal({ isOpen, onComplete, onDismiss }: OnboardingMod
 
           <div className="space-y-2">
             <p className="text-xs font-semibold text-stone-600 dark:text-zinc-400">
-              빠른 선택 (테크·과학·수학)
+              빠른 선택 (주요 분야)
             </p>
             <div className="flex flex-wrap gap-2">
               {SUGGESTED_KEYWORDS.map((keyword) => {

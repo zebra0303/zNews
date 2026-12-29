@@ -48,6 +48,14 @@ const CATEGORY_META: Record<ArticleCategory, { label: string; textClass: string 
     label: '종합',
     textClass: 'text-stone-600 dark:text-zinc-400',
   },
+  economy: {
+    label: '경제',
+    textClass: 'text-teal-700 dark:text-teal-400',
+  },
+  world: {
+    label: '세계',
+    textClass: 'text-indigo-700 dark:text-indigo-400',
+  },
   tech: {
     label: '테크',
     textClass: 'text-sky-700 dark:text-sky-400',
@@ -59,6 +67,14 @@ const CATEGORY_META: Record<ArticleCategory, { label: string; textClass: string 
   math: {
     label: '수학',
     textClass: 'text-violet-700 dark:text-violet-400',
+  },
+  culture: {
+    label: '문화',
+    textClass: 'text-rose-700 dark:text-rose-400',
+  },
+  sports: {
+    label: '스포츠',
+    textClass: 'text-orange-700 dark:text-orange-400',
   },
   personalized: {
     label: '맞춤',

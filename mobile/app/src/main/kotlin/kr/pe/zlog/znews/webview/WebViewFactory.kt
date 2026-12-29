@@ -61,7 +61,7 @@ object WebViewFactory {
 
   fun createZNewsWebView(
     context: Context,
-    initialUrl: String = UrlRouter.ZNEWS_HOME_URL,
+    initialUrl: String? = UrlRouter.ZNEWS_HOME_URL,
     isOnline: () -> Boolean = { true },
     onStateChanged: (WebViewPageState) -> Unit,
     onOpenArticle: (String) -> Unit,
@@ -79,7 +79,7 @@ object WebViewFactory {
     attachCommonClients(
       context = context,
       webView = webView,
-      initialState = WebViewPageState(url = initialUrl),
+      initialState = WebViewPageState(url = initialUrl ?: UrlRouter.ZNEWS_HOME_URL),
       fallbackErrorMessage = "네트워크 연결을 확인해 주세요.",
       onStateChanged = onStateChanged,
       isOnline = isOnline,
@@ -99,7 +99,9 @@ object WebViewFactory {
       onRenderProcessGone = onRenderProcessGone,
     )
 
-    webView.loadUrl(initialUrl)
+    if (!initialUrl.isNullOrBlank()) {
+      webView.loadUrl(initialUrl)
+    }
     return webView
   }
 

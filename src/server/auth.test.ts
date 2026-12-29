@@ -9,7 +9,10 @@ import { GET as googleCallbackRoute } from '@/app/api/auth/google/callback/route
 import { GET as googleStartRoute } from '@/app/api/auth/google/start/route';
 import { POST as loginRoute } from '@/app/api/auth/login/route';
 import { POST as logoutRoute } from '@/app/api/auth/logout/route';
-import { GET as mobileExchangeRoute } from '@/app/api/auth/mobile/exchange/route';
+import {
+  GET as mobileExchangeRoute,
+  POST as mobileExchangePostRoute,
+} from '@/app/api/auth/mobile/exchange/route';
 import { POST as passwordRoute } from '@/app/api/auth/password/route';
 import { GET as sessionRoute } from '@/app/api/auth/session/route';
 import { POST as signupRoute } from '@/app/api/auth/signup/route';
@@ -428,13 +431,14 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
       'znews://auth/callback?error=google_state_invalid'
     );
 
-    // Valid start returns 307 to Google and stores client='android' in signed cookie
+    // Valid start returns 302 to Google and stores client='android' in signed cookie
     const startRes = await googleStartRoute(
       new NextRequest(
         `http://localhost/api/auth/google/start?client=android&nonce_challenge=${nonceChallenge}&next=%2Fadmin`
       )
     );
-    expect(startRes.status).toBe(307);
+    expect(startRes.status).toBe(302);
+    expect(startRes.headers.get('cache-control')).toBe('no-store');
     const authUrl = new URL(startRes.headers.get('location') ?? '');
     const oauthState = authUrl.searchParams.get('state') ?? '';
     const oauthCookie = startRes.cookies.get(GOOGLE_OAUTH_COOKIE_NAME)?.value ?? '';
@@ -476,7 +480,7 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
           { headers: { cookie: `${GOOGLE_OAUTH_COOKIE_NAME}=${oauthCookie}` } }
         )
       );
-      expect(cbRes.status).toBe(307);
+      expect(cbRes.status).toBe(302);
       // Must NOT set session cookie inside Custom Tabs
       expect(cbRes.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
       const cbLocation = new URL(cbRes.headers.get('location') ?? '');
@@ -503,13 +507,49 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
       expect(mismatchRes.headers.get('location')).toContain('/login?error=google_state_invalid');
       expect(mismatchRes.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
 
-      // Valid exchange sets 7-day znews_session cookie and redirects to returnTo (/admin)
+      // Valid POST exchange (preferred Android WebView postUrl) sets 7-day znews_session cookie and returns 303 See Other
+      const okPostExchange = await mobileExchangePostRoute(
+        new NextRequest('http://localhost/api/auth/mobile/exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ code: transferCode, nonce: nonceVerifier }).toString(),
+        })
+      );
+      expect(okPostExchange.status).toBe(303);
+      expect(okPostExchange.headers.get('location')).toBe('http://localhost/admin');
+      expect(okPostExchange.headers.get('referrer-policy')).toBe('no-referrer');
+      const postSessionCookie = okPostExchange.cookies.get(SESSION_COOKIE_NAME);
+      expect(postSessionCookie?.httpOnly).toBe(true);
+      expect(postSessionCookie?.maxAge).toBe(SESSION_MAX_AGE_SECONDS);
+
+      // Replay while already signed in redirects cleanly to /
+      const postReplaySignedIn = await mobileExchangePostRoute(
+        new NextRequest('http://localhost/api/auth/mobile/exchange', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            cookie: `${SESSION_COOKIE_NAME}=${postSessionCookie?.value}`,
+          },
+          body: new URLSearchParams({ code: transferCode, nonce: nonceVerifier }).toString(),
+        })
+      );
+      expect(postReplaySignedIn.status).toBe(303);
+      expect(postReplaySignedIn.headers.get('location')).toBe('http://localhost/');
+
+      // Valid GET exchange (backward compatibility) returns 302 and sets 7-day znews_session cookie
+      const getTransferCode = 'get-exchange-transfer-code-123456';
+      mismatchRepo.createAuthTransferCode({
+        codeHash: hashSessionToken(getTransferCode),
+        userId: user.id,
+        nonceChallenge,
+        returnTo: '/admin',
+      });
       const okExchange = await mobileExchangeRoute(
         new NextRequest(
-          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(transferCode)}&nonce=${nonceVerifier}`
+          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(getTransferCode)}&nonce=${nonceVerifier}`
         )
       );
-      expect(okExchange.status).toBe(307);
+      expect(okExchange.status).toBe(302);
       expect(okExchange.headers.get('location')).toBe('http://localhost/admin');
       expect(okExchange.headers.get('referrer-policy')).toBe('no-referrer');
       const sessionCookie = okExchange.cookies.get(SESSION_COOKIE_NAME);
@@ -519,18 +559,20 @@ describe('Google OAuth 2.0 PKCE helpers', () => {
       // Replay while already signed in redirects cleanly to /
       const backReplay = await mobileExchangeRoute(
         new NextRequest(
-          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(transferCode)}&nonce=${nonceVerifier}`,
+          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(getTransferCode)}&nonce=${nonceVerifier}`,
           { headers: { cookie: `${SESSION_COOKIE_NAME}=${sessionCookie?.value}` } }
         )
       );
+      expect(backReplay.status).toBe(302);
       expect(backReplay.headers.get('location')).toBe('http://localhost/');
 
       // Replay without session redirects to error
       const unauthReplay = await mobileExchangeRoute(
         new NextRequest(
-          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(transferCode)}&nonce=${nonceVerifier}`
+          `http://localhost/api/auth/mobile/exchange?code=${encodeURIComponent(getTransferCode)}&nonce=${nonceVerifier}`
         )
       );
+      expect(unauthReplay.status).toBe(302);
       expect(unauthReplay.headers.get('location')).toContain('/login?error=google_state_invalid');
     } finally {
       fetchSpy.mockRestore();

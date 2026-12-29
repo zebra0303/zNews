@@ -2,7 +2,16 @@ import type { ColorThemeId, ThemeMode } from './theme';
 
 export type ArticleLanguage = 'ko' | 'en';
 
-export type ArticleCategory = 'tech' | 'science' | 'math' | 'general' | 'personalized';
+export type ArticleCategory =
+  | 'general'
+  | 'economy'
+  | 'world'
+  | 'tech'
+  | 'science'
+  | 'math'
+  | 'culture'
+  | 'sports'
+  | 'personalized';
 
 export type ArticleSource =
   | 'hn'
@@ -136,7 +145,15 @@ export interface SearchFeedsResponse {
 }
 
 export type FeedCategoryFilter =
-  'all' | 'personalized' | 'general' | 'tech' | 'science-math' | 'bookmarks' | 'offline';
+  | 'all'
+  | 'personalized'
+  | 'general'
+  | 'economy'
+  | 'world'
+  | 'tech-science'
+  | 'culture-sports'
+  | 'bookmarks'
+  | 'offline';
 
 export type FeedLanguageFilter = 'all' | 'ko' | 'en';
 

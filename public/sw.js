@@ -1,5 +1,5 @@
 // zNews Progressive Web App Service Worker (10-year bounded caches, multi-user safe)
-const SW_VERSION = 'znews-v4';
+const SW_VERSION = 'znews-v5';
 const STATIC_CACHE = `${SW_VERSION}-static`;
 const PAGES_CACHE = `${SW_VERSION}-pages`;
 const API_CACHE = `${SW_VERSION}-api`;
@@ -174,6 +174,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/auth/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigationRequest(request, url.pathname));

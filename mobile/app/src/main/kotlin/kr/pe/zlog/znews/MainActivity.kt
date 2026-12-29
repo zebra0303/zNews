@@ -57,8 +57,23 @@ class MainActivity : ComponentActivity() {
     WebViewFactory.configureServiceWorkerSupport(isOnline)
 
     articleWebView = buildArticleWebView()
-    zNewsWebView = buildZNewsWebView(UrlRouter.ZNEWS_HOME_URL)
-    handleAuthCallbackIntent(intent)
+    val launchAuthAction = consumeAuthCallbackAction(intent)
+    when (launchAuthAction) {
+      is AuthCallbackAction.PostExchange -> {
+        zNewsWebView = buildZNewsWebView(initialUrl = null)?.also { webView ->
+          webView.postUrl(
+            UrlRouter.MOBILE_EXCHANGE_URL,
+            UrlRouter.buildMobileExchangePostBody(launchAuthAction.code, launchAuthAction.nonce),
+          )
+        }
+      }
+      is AuthCallbackAction.LoadError -> {
+        zNewsWebView = buildZNewsWebView(initialUrl = launchAuthAction.errorUrl)
+      }
+      null -> {
+        zNewsWebView = buildZNewsWebView(initialUrl = UrlRouter.ZNEWS_HOME_URL)
+      }
+    }
 
     networkMonitor = NetworkMonitor(this).also { monitor ->
       monitor.register { online ->
@@ -128,7 +143,7 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  private fun buildZNewsWebView(initialUrl: String): WebView {
+  private fun buildZNewsWebView(initialUrl: String?): WebView {
     return WebViewFactory.createZNewsWebView(
       context = this,
       initialUrl = initialUrl,
@@ -162,39 +177,63 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    handleAuthCallbackIntent(intent)
+    val action = consumeAuthCallbackAction(intent) ?: return
+    currentTab = AppTab.ZNEWS
+    val webView = zNewsWebView ?: return
+    webView.onResume()
+    webView.stopLoading()
+    when (action) {
+      is AuthCallbackAction.PostExchange -> {
+        webView.postUrl(
+          UrlRouter.MOBILE_EXCHANGE_URL,
+          UrlRouter.buildMobileExchangePostBody(action.code, action.nonce),
+        )
+      }
+      is AuthCallbackAction.LoadError -> {
+        webView.loadUrl(action.errorUrl)
+      }
+    }
   }
 
   private fun launchGoogleAuth(rawStartUrl: String) {
     val noncePair = MobileAuthHelper.generateNoncePair()
     pendingAuthNonce = noncePair.verifier
+    preferences.savePendingAuthNonce(noncePair.verifier)
     val authUrl = UrlRouter.buildAndroidGoogleAuthUrl(rawStartUrl, noncePair.challenge)
     if (!MobileAuthHelper.launchCustomTab(this, authUrl)) {
       pendingAuthNonce = null
+      preferences.clearPendingAuthNonce()
       zNewsWebView?.loadUrl(UrlRouter.buildLoginErrorUrl("google_failed"))
     }
   }
 
-  private fun handleAuthCallbackIntent(incomingIntent: Intent?) {
-    val result = UrlRouter.parseAuthCallbackUri(incomingIntent?.dataString) ?: return
+  private fun consumeAuthCallbackAction(incomingIntent: Intent?): AuthCallbackAction? {
+    val result = UrlRouter.parseAuthCallbackUri(incomingIntent?.dataString) ?: return null
     incomingIntent?.data = null
-    currentTab = AppTab.ZNEWS
 
-    when (result) {
+    return when (result) {
       is MobileAuthCallbackResult.Success -> {
-        val nonce = pendingAuthNonce
+        val nonce =
+          pendingAuthNonce?.takeIf { it.isNotBlank() } ?: preferences.consumePendingAuthNonce()
         pendingAuthNonce = null
+        preferences.clearPendingAuthNonce()
         if (nonce.isNullOrBlank()) {
-          zNewsWebView?.loadUrl(UrlRouter.buildLoginErrorUrl("google_state_invalid"))
+          AuthCallbackAction.LoadError(UrlRouter.buildLoginErrorUrl("google_state_invalid"))
         } else {
-          zNewsWebView?.loadUrl(UrlRouter.buildMobileExchangeUrl(result.code, nonce))
+          AuthCallbackAction.PostExchange(code = result.code, nonce = nonce)
         }
       }
       is MobileAuthCallbackResult.Failure -> {
         pendingAuthNonce = null
-        zNewsWebView?.loadUrl(UrlRouter.buildLoginErrorUrl(result.error))
+        preferences.clearPendingAuthNonce()
+        AuthCallbackAction.LoadError(UrlRouter.buildLoginErrorUrl(result.error))
       }
     }
+  }
+
+  private sealed class AuthCallbackAction {
+    data class PostExchange(val code: String, val nonce: String) : AuthCallbackAction()
+    data class LoadError(val errorUrl: String) : AuthCallbackAction()
   }
 
   companion object {

@@ -255,7 +255,7 @@ export async function fetchDefaultKoreanTechArticles(bypassCache = false): Promi
         articles = parseGoogleNewsRssXml(xml, {
           lang: 'ko',
           category: 'tech',
-          limit: 15,
+          limit: 8,
           sortByLatest: true,
         });
       } catch (error) {
@@ -278,7 +278,7 @@ export async function fetchDefaultKoreanTechArticles(bypassCache = false): Promi
         articles = parseGoogleNewsRssXml(fallbackXml, {
           lang: 'ko',
           category: 'tech',
-          limit: 15,
+          limit: 8,
           sortByLatest: true,
         });
       }

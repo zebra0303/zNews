@@ -40,6 +40,30 @@ describe('2-stage feed selectors', () => {
         keywords: ['Quantum'],
         publishedAt: new Date(BASE_NOW - 5 * 60_000).toISOString(),
       }),
+      makeArticle({
+        id: 'eco-1',
+        title: '한국은행 금리 동결 전망',
+        category: 'economy',
+        language: 'ko',
+        keywords: ['금리'],
+        publishedAt: new Date(BASE_NOW - 15 * 60_000).toISOString(),
+      }),
+      makeArticle({
+        id: 'world-1',
+        title: 'UN Climate Summit Opens',
+        category: 'world',
+        language: 'en',
+        keywords: ['Climate'],
+        publishedAt: new Date(BASE_NOW - 20 * 60_000).toISOString(),
+      }),
+      makeArticle({
+        id: 'sports-1',
+        title: '프로야구 개막전 매진',
+        category: 'sports',
+        language: 'ko',
+        keywords: ['프로야구'],
+        publishedAt: new Date(BASE_NOW - 25 * 60_000).toISOString(),
+      }),
     ];
 
     const rankedFeed = computeRankedFeed({
@@ -73,7 +97,13 @@ describe('2-stage feed selectors', () => {
       activeKeywordFilter: null,
       searchQuery: '',
     });
-    expect(recommended.map((a) => a.id)).toEqual(['tech-old-high', 'sci-new']);
+    expect(recommended.map((a) => a.id)).toEqual([
+      'tech-old-high',
+      'sci-new',
+      'eco-1',
+      'world-1',
+      'sports-1',
+    ]);
 
     // Latest re-orders by publishedAt without re-running computeRankedFeed
     const latest = selectVisibleArticles({
@@ -86,20 +116,65 @@ describe('2-stage feed selectors', () => {
       activeKeywordFilter: null,
       searchQuery: '',
     });
-    expect(latest.map((a) => a.id)).toEqual(['sci-new', 'tech-old-high']);
+    expect(latest.map((a) => a.id)).toEqual([
+      'sci-new',
+      'eco-1',
+      'world-1',
+      'sports-1',
+      'tech-old-high',
+    ]);
 
     // Category + search filters reuse the exact same rankedFeed object
     const mathOnly = selectVisibleArticles({
       rankedFeed,
       bookmarks: [],
       offlineArticlesById: {},
-      selectedCategory: 'science-math',
+      selectedCategory: 'tech-science',
       selectedLanguage: 'en',
       selectedSortOrder: 'recommended',
       activeKeywordFilter: null,
       searchQuery: 'Quantum -Crypto',
     });
     expect(mathOnly.map((a) => a.id)).toEqual(['sci-new']);
+
+    expect(
+      selectVisibleArticles({
+        rankedFeed,
+        bookmarks: [],
+        offlineArticlesById: {},
+        selectedCategory: 'economy',
+        selectedLanguage: 'all',
+        selectedSortOrder: 'recommended',
+        activeKeywordFilter: null,
+        searchQuery: '',
+      }).map((a) => a.id)
+    ).toEqual(['eco-1']);
+
+    expect(
+      selectVisibleArticles({
+        rankedFeed,
+        bookmarks: [],
+        offlineArticlesById: {},
+        selectedCategory: 'world',
+        selectedLanguage: 'all',
+        selectedSortOrder: 'recommended',
+        activeKeywordFilter: null,
+        searchQuery: '',
+      }).map((a) => a.id)
+    ).toEqual(['world-1']);
+
+    expect(
+      selectVisibleArticles({
+        rankedFeed,
+        bookmarks: [],
+        offlineArticlesById: {},
+        selectedCategory: 'culture-sports',
+        selectedLanguage: 'all',
+        selectedSortOrder: 'recommended',
+        activeKeywordFilter: null,
+        searchQuery: '',
+      }).map((a) => a.id)
+    ).toEqual(['sports-1']);
   });
 
   it('serves bookmarks and offline views sorted by savedAt desc without relying on rankedFeed', () => {

@@ -161,7 +161,7 @@ export function AuthForm({
             <p className="mt-0.5 text-xs text-stone-600 dark:text-zinc-400">
               {isSignup
                 ? '계정을 만들고 나만의 관심 키워드로 뉴스를 모아보세요.'
-                : '맞춤 테크·과학·수학 뉴스를 보려면 로그인이 필요합니다.'}
+                : '나만의 맞춤 뉴스를 보려면 로그인이 필요합니다.'}
             </p>
           </div>
         </div>

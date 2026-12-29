@@ -9,7 +9,7 @@ import { fetchWithTimeout, safeIsoDate, truncateText } from '@/server/xml-parser
 
 const HN_TOP_STORIES_URL = 'https://hacker-news.firebaseio.com/v0/topstories.json';
 const HN_ITEM_URL = (id: number) => `https://hacker-news.firebaseio.com/v0/item/${id}.json`;
-const HN_TOP_LIMIT = 25;
+const HN_TOP_LIMIT = 10;
 const HN_ITEM_TIMEOUT_MS = 5000;
 const HN_CACHE_TTL_MS = 10 * 60 * 1000;
 

@@ -14,7 +14,7 @@ import {
 } from '@/server/xml-parser';
 
 const ARXIV_FEED_URL =
-  'https://export.arxiv.org/api/query?search_query=cat:math.*+OR+cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=20';
+  'https://export.arxiv.org/api/query?search_query=cat:math.*+OR+cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=8';
 const ARXIV_CACHE_TTL_MS = 10 * 60 * 1000;
 const ARXIV_SUMMARY_MAX_LEN = 320;
 

@@ -15,7 +15,7 @@ import {
 } from '@/server/xml-parser';
 
 const QUANTA_FEED_URL = 'https://www.quantamagazine.org/feed/';
-const QUANTA_LIMIT = 20;
+const QUANTA_LIMIT = 8;
 const QUANTA_SUMMARY_MAX_LEN = 300;
 const QUANTA_CACHE_TTL_MS = 10 * 60 * 1000;
 

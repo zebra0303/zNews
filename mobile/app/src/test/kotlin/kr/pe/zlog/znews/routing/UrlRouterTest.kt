@@ -155,6 +155,10 @@ class UrlRouterTest {
       ZNewsRoute.OPEN_GOOGLE_AUTH,
       UrlRouter.routeFromZNews("https://znews.zlog.pe.kr/api/auth/google/start?next=%2Fadmin"),
     )
+    assertEquals(
+      ZNewsRoute.OPEN_GOOGLE_AUTH,
+      UrlRouter.routeFromZNews("https://znews.zlog.pe.kr/api/auth/google/start/"),
+    )
     // Evil subdomain must NOT trigger Google auth route
     assertEquals(
       ZNewsRoute.OPEN_IN_ARTICLE_VIEWER,
@@ -204,6 +208,10 @@ class UrlRouterTest {
     assertEquals(
       "https://znews.zlog.pe.kr/api/auth/mobile/exchange?code=$validCode&nonce=verifier_123",
       UrlRouter.buildMobileExchangeUrl(validCode, "verifier_123"),
+    )
+    assertEquals(
+      "code=$validCode&nonce=verifier%2B123",
+      String(UrlRouter.buildMobileExchangePostBody(validCode, "verifier+123"), Charsets.UTF_8),
     )
     assertEquals(
       "https://znews.zlog.pe.kr/login?error=google_cancelled",

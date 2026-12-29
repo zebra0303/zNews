@@ -143,12 +143,24 @@ export function selectVisibleArticles(input: VisibleFeedFilterInput): RankedArti
       if (article.category !== 'general') {
         return false;
       }
-    } else if (selectedCategory === 'tech') {
-      if (article.category !== 'tech') {
+    } else if (selectedCategory === 'economy') {
+      if (article.category !== 'economy') {
         return false;
       }
-    } else if (selectedCategory === 'science-math') {
-      if (article.category !== 'science' && article.category !== 'math') {
+    } else if (selectedCategory === 'world') {
+      if (article.category !== 'world') {
+        return false;
+      }
+    } else if (selectedCategory === 'tech-science') {
+      if (
+        article.category !== 'tech' &&
+        article.category !== 'science' &&
+        article.category !== 'math'
+      ) {
+        return false;
+      }
+    } else if (selectedCategory === 'culture-sports') {
+      if (article.category !== 'culture' && article.category !== 'sports') {
         return false;
       }
     }
